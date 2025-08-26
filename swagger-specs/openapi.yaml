@@ -1,0 +1,978 @@
+openapi: 3.0.3
+info:
+  title: Maveric-Derived Platform API
+  version: 0.1.0
+  description: |
+    API for baselines (topologies), UE data ingestion, Bayesian Digital Twin (BDT) training,
+    rApps training & inference, and visualization.
+
+    Frontend internal routes:
+    - /dashboard (router only)
+      - /baseline → list/upload/manage topologies (“Baselines”)
+      - /smoconnect → upload real UE datasets
+      - /bdt → view models; /bdt/train → pick baseline, train BDT
+      - /optimization → choose an rApp, configure/train
+      - /visualisation → select a trained rApp model and run inference
+
+  termsOfService: https://example.com/terms
+  contact:
+    name: Platform API Team
+    email: api@example.com
+  license:
+    name: Apache-2.0
+
+externalDocs:
+  description: Maveric upstream repository
+  url: https://github.com/lf-connectivity/maveric
+
+servers:
+  - url: https://api.example.com/v1
+    description: Production
+  - url: http://localhost:8080/v1
+    description: Local development
+
+tags:
+  - name: Baselines
+    description: Create/list/update/delete radio topology “baselines”.
+  - name: UE Data
+    description: Ingest and list UE training datasets (real or simulated).
+  - name: Utils
+    description: Utility generators (e.g., synthetic topology or traffic load).
+  - name: BDT
+    description: Configure and train Bayesian Digital Twin models.
+  - name: rApps
+    description: Train and infer with optimization rApps.
+  - name: Visualization
+    description: Inference/visualization runs for trained rApp models.
+  - name: Health
+    description: Health & readiness.
+
+security:
+  - BearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: getHealth
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+  /baselines:
+    get:
+      tags: [Baselines]
+      summary: List all baselines (topologies)
+      operationId: listBaselines
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        "200":
+          description: Baseline list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BaselineSummary'
+                  total:
+                    type: integer
+                    minimum: 0
+              examples:
+                example:
+                  value:
+                    items:
+                      - baseline_id: topology1
+                        details:
+                          description: Belongs to Block A of City 1
+                        url_to_topo_csv: https://s3.example.com/topologies/topology1.csv
+                        url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+                      - baseline_id: topology2
+                        details:
+                          description: Belongs to Block B of City 1
+                        url_to_topo_csv: https://s3.example.com/topologies/topology2.csv
+                        url_to_trainingdata_csv: https://s3.example.com/ue/topology2_ue.csv
+                    total: 2
+
+  /baselines/{baseline_id}:
+    get:
+      tags: [Baselines]
+      summary: Get one baseline (topology & data URLs)
+      operationId: getBaseline
+      parameters:
+        - $ref: '#/components/parameters/baseline_id'
+      responses:
+        "200":
+          description: Baseline found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaselineSummary'
+        "404":
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Baselines]
+      summary: Update baseline metadata or URLs
+      operationId: updateBaseline
+      parameters:
+        - $ref: '#/components/parameters/baseline_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BaselineUpdateRequest'
+      responses:
+        "200":
+          description: Updated baseline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaselineSummary'
+        "404":
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Baselines]
+      summary: Delete a baseline
+      operationId: deleteBaseline
+      parameters:
+        - $ref: '#/components/parameters/baseline_id'
+      responses:
+        "204":
+          description: Deleted (no content)
+        "404":
+          $ref: '#/components/responses/NotFound'
+
+  /baselines/upload:
+    post:
+      tags: [Baselines]
+      summary: Create a baseline from a REAL topology by URL(s)
+      description: FE uploads files to object storage (e.g., S3) first, then calls this API with the resulting URLs.
+      operationId: createBaselineFromRealTopology
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BaselineCreateRealTopologyRequest'
+            examples:
+              example:
+                value:
+                  baseline_id: topology2
+                  details:
+                    description: Belongs to Block B of City 1
+                  url_to_topo_csv: https://s3.example.com/topologies/topology2.csv
+                  url_to_trainingdata_csv: https://s3.example.com/ue/topology2_ue.csv
+      responses:
+        "201":
+          description: Baseline created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaselineSummary'
+        "409":
+          $ref: '#/components/responses/Conflict'
+
+  /baselines/utils/topology/upload:
+    post:
+      tags: [Utils, Baselines]
+      summary: Create a baseline via UTILS topology generator
+      operationId: createBaselineFromUtilsTopology
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BaselineCreateUtilsTopologyRequest'
+            examples:
+              example:
+                value:
+                  baseline_id: topology3
+                  details:
+                    description: Synthetic grid for City 1 / Block C
+                  topology_details:
+                    min_lat: 12.9716
+                    min_long: 77.5946
+                    max_lat: 12.9916
+                    max_long: 77.6146
+                    num_cell_sites: 6
+                    cells_per_site: 3
+                    azimuth_degree: 120
+                    tower_height_min: 20
+                    tower_height_max: 45
+      responses:
+        "201":
+          description: Baseline created (generated)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaselineSummary'
+        "409":
+          $ref: '#/components/responses/Conflict'
+
+  /ue-data/datasets:
+    get:
+      tags: [UE Data]
+      summary: List UE datasets available for training
+      operationId: listUEDatasets
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+        - name: baseline_id
+          in: query
+          schema:
+            type: string
+          description: Optional filter by baseline_id
+      responses:
+        "200":
+          description: Dataset list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UEDataset'
+                  total:
+                    type: integer
+                    minimum: 0
+
+  /ue-data/upload:
+    post:
+      tags: [UE Data]
+      summary: Register a REAL UE dataset by URL
+      description: FE uploads to object storage, then registers here.
+      operationId: uploadRealUEDataset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UEDatasetUploadRequest'
+            examples:
+              example:
+                value:
+                  baseline_id: topology1
+                  url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+      responses:
+        "201":
+          description: Dataset registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UEDataset'
+
+  /utils/traffic-load/generate:
+    post:
+      tags: [Utils, UE Data]
+      summary: Generate a simulated UE dataset for a baseline
+      operationId: generateTrafficLoad
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrafficLoadGenerateRequest'
+            examples:
+              example:
+                value:
+                  baseline_id: topology2
+                  simulation_minutes: 60
+                  ues_per_cell_mean: 40
+                  random_seed: 42
+      responses:
+        "201":
+          description: Simulated dataset created and registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UEDataset'
+
+  /bdt:
+    get:
+      tags: [BDT]
+      summary: List all trained BDT models
+      operationId: listBdtModels
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+        - name: baseline_id
+          in: query
+          schema:
+            type: string
+          description: Optional filter by baseline_id
+      responses:
+        "200":
+          description: BDT models
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BDTModelSummary'
+                  total:
+                    type: integer
+                    minimum: 0
+
+  /bdt/models/{bdt_id}:
+    get:
+      tags: [BDT]
+      summary: Get one BDT model
+      operationId: getBdtModel
+      parameters:
+        - $ref: '#/components/parameters/bdt_id'
+      responses:
+        "200":
+          description: BDT model details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BDTModelSummary'
+        "404":
+          $ref: '#/components/responses/NotFound'
+
+  /bdt/train:
+    get:
+      tags: [BDT]
+      summary: List valid training sources (baselines) for BDT
+      operationId: listBdtTrainingSources
+      responses:
+        "200":
+          description: Available baselines to train against
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BaselineSummary'
+                  total:
+                    type: integer
+                    minimum: 0
+              examples:
+                example:
+                  value:
+                    items:
+                      - baseline_id: topology1
+                        details:
+                          description: Belongs to Block A of City 1
+                        url_to_topo_csv: https://s3.example.com/topologies/topology1.csv
+                        url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+                    total: 1
+    post:
+      tags: [BDT]
+      summary: Start training a BDT model for a baseline
+      operationId: trainBdt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BDTTrainRequest'
+            examples:
+              example:
+                value:
+                  baseline_id: topology1
+                  details:
+                    description: BDT for City 1 / Block A
+                  url_to_topo_csv: https://s3.example.com/topologies/topology1.csv
+                  url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+                  hyperparams:
+                    train_test_split: 0.2
+                    random_seed: 123
+      responses:
+        "201":
+          description: Training started (model stub created)
+          headers:
+            Location:
+              description: URL of the created BDT model
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BDTModelSummary'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+
+  /rapps:
+    get:
+      tags: [rApps]
+      summary: List available rApps
+      operationId: listRapps
+      responses:
+        "200":
+          description: rApp registry
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RApp'
+                  total:
+                    type: integer
+                    minimum: 0
+              examples:
+                example:
+                  value:
+                    items:
+                      - rapp_id: energy_saving
+                        name: Energy Saving
+                      - rapp_id: load_balancing
+                        name: Load Balancing
+                      - rapp_id: coverage_capacity_optimization
+                        name: Coverage & Capacity Optimization
+                      - rapp_id: mobility_robustness_optimization
+                        name: Mobility Robustness Optimization
+                    total: 4
+
+  /rapps/{rapp_id}/models:
+    get:
+      tags: [rApps]
+      summary: List models for a given rApp
+      operationId: listRappModels
+      parameters:
+        - $ref: '#/components/parameters/rapp_id'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        "200":
+          description: rApp models
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RAppModelSummary'
+                  total:
+                    type: integer
+                    minimum: 0
+
+  /rapps/{rapp_id}/train:
+    post:
+      tags: [rApps]
+      summary: Train a model for the selected rApp
+      operationId: trainRappModel
+      parameters:
+        - $ref: '#/components/parameters/rapp_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RAppTrainRequest'
+            examples:
+              cco_example:
+                summary: Train Coverage & Capacity Optimization
+                value:
+                  baseline_id: topology1
+                  config:
+                    objective: maximize_throughput
+                    allow_parameter_search: true
+                    max_iterations: 50
+                  url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+      responses:
+        "201":
+          description: rApp training started
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RAppModelSummary'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+
+  /rapps/{rapp_id}/models/{model_id}:
+    get:
+      tags: [rApps]
+      summary: Get rApp model details
+      operationId: getRappModel
+      parameters:
+        - $ref: '#/components/parameters/rapp_id'
+        - $ref: '#/components/parameters/model_id'
+      responses:
+        "200":
+          description: rApp model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RAppModelSummary'
+        "404":
+          $ref: '#/components/responses/NotFound'
+
+  /rapps/{rapp_id}/models/{model_id}/infer:
+    post:
+      tags: [Visualization, rApps]
+      summary: Run inference with a trained rApp model
+      operationId: inferWithRappModel
+      parameters:
+        - $ref: '#/components/parameters/rapp_id'
+        - $ref: '#/components/parameters/model_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RAppInferenceRequest'
+            examples:
+              example:
+                summary: Visualize recommendations
+                value:
+                  scenario:
+                    description: Peak hour for downtown block
+                    timeslot: "2025-08-31T18:00:00Z"
+                    what_if_changes:
+                      additional_small_cells: 2
+                  output_options:
+                    format: json
+                    include_cell_level: true
+      responses:
+        "200":
+          description: Inference results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InferenceResult'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+      description: Page size.
+    offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+      description: Offset for pagination.
+    baseline_id:
+      name: baseline_id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Baseline identifier (string or UUID).
+    bdt_id:
+      name: bdt_id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: BDT model identifier.
+    rapp_id:
+      name: rapp_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/RAppId'
+      description: rApp identifier.
+    model_id:
+      name: model_id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: rApp model identifier.
+
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            example:
+              value: { code: "not_found", message: "Resource was not found" }
+    Conflict:
+      description: Conflict / duplicate key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            example:
+              value: { code: "conflict", message: "baseline_id already exists" }
+    Unprocessable:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            example:
+              value:
+                code: "validation_error"
+                message: "Missing url_to_trainingdata_csv"
+                details:
+                  field: "url_to_trainingdata_csv"
+
+  schemas:
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+        time:
+          type: string
+          format: date-time
+      example:
+        status: ok
+        service: platform-api
+        time: "2025-08-25T06:30:00Z"
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+    BaselineDetails:
+      type: object
+      properties:
+        description:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+
+    BaselineSummary:
+      type: object
+      required: [baseline_id, details]
+      properties:
+        baseline_id:
+          type: string
+          description: Human-readable or UUID identifier.
+        details:
+          $ref: '#/components/schemas/BaselineDetails'
+        url_to_topo_csv:
+          type: string
+          format: uri
+          description: CSV with network topology (sites, sectors, etc.).
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+          description: CSV with UE/traffic training data mapped to the baseline.
+
+    BaselineCreateRealTopologyRequest:
+      type: object
+      required: [baseline_id, details, url_to_topo_csv]
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: '#/components/schemas/BaselineDetails'
+        url_to_topo_csv:
+          type: string
+          format: uri
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+
+    BaselineCreateUtilsTopologyRequest:
+      type: object
+      required: [baseline_id, details, topology_details]
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: '#/components/schemas/BaselineDetails'
+        topology_details:
+          type: object
+          required:
+            - min_lat
+            - min_long
+            - max_lat
+            - max_long
+            - num_cell_sites
+            - cells_per_site
+            - azimuth_degree
+            - tower_height_min
+            - tower_height_max
+          properties:
+            min_lat: { type: number, minimum: -90, maximum: 90 }
+            min_long: { type: number, minimum: -180, maximum: 180 }
+            max_lat: { type: number, minimum: -90, maximum: 90 }
+            max_long: { type: number, minimum: -180, maximum: 180 }
+            num_cell_sites: { type: integer, minimum: 1 }
+            cells_per_site: { type: integer, minimum: 1 }
+            azimuth_degree: { type: integer, minimum: 0, maximum: 359 }
+            tower_height_min: { type: number, minimum: 0 }
+            tower_height_max: { type: number, minimum: 0 }
+          description: Parameters for synthetic topology generation. Bounds define the geographic box.
+
+    BaselineUpdateRequest:
+      type: object
+      properties:
+        baseline_id:
+          type: string
+          description: Optional rename (if supported).
+        details:
+          $ref: '#/components/schemas/BaselineDetails'
+        url_to_topo_csv:
+          type: string
+          format: uri
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+
+    UEDatasetSourceType:
+      type: string
+      enum: [real, utils_traffic_load]
+
+    UEDataset:
+      type: object
+      required: [dataset_id, source_type, created_at]
+      properties:
+        dataset_id:
+          type: string
+        source_type:
+          $ref: '#/components/schemas/UEDatasetSourceType'
+        baseline_id:
+          type: string
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+        created_at:
+          type: string
+          format: date-time
+        stats:
+          type: object
+          additionalProperties: true
+
+    UEDatasetUploadRequest:
+      type: object
+      required: [baseline_id, url_to_trainingdata_csv]
+      properties:
+        baseline_id:
+          type: string
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+
+    TrafficLoadGenerateRequest:
+      type: object
+      required: [baseline_id]
+      properties:
+        baseline_id:
+          type: string
+        simulation_minutes:
+          type: integer
+          minimum: 1
+          default: 60
+        ues_per_cell_mean:
+          type: integer
+          minimum: 1
+          default: 30
+        random_seed:
+          type: integer
+          minimum: 0
+        notes:
+          type: string
+
+    TrainStatus:
+      type: string
+      enum: [queued, training, ready, failed]
+
+    BDTModelSummary:
+      type: object
+      required: [bdt_id, baseline_id, status]
+      properties:
+        bdt_id:
+          type: string
+        baseline_id:
+          type: string
+        details:
+          $ref: '#/components/schemas/BaselineDetails'
+        status:
+          $ref: '#/components/schemas/TrainStatus'
+        metrics:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    BDTTrainRequest:
+      type: object
+      required: [baseline_id]
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: '#/components/schemas/BaselineDetails'
+        url_to_topo_csv:
+          type: string
+          format: uri
+          description: Optional override; if omitted, the platform resolves it via baseline_id.
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+          description: Optional override; if omitted, the platform resolves it via baseline_id.
+        hyperparams:
+          type: object
+          properties:
+            train_test_split:
+              type: number
+              minimum: 0.0
+              maximum: 0.9
+              default: 0.2
+            random_seed:
+              type: integer
+              minimum: 0
+          additionalProperties: true
+
+    RAppId:
+      type: string
+      enum:
+        - energy_saving
+        - load_balancing
+        - coverage_capacity_optimization
+        - mobility_robustness_optimization
+
+    RApp:
+      type: object
+      required: [rapp_id, name]
+      properties:
+        rapp_id:
+          $ref: '#/components/schemas/RAppId'
+        name:
+          type: string
+        description:
+          type: string
+
+    RAppModelSummary:
+      type: object
+      required: [model_id, rapp_id, baseline_id, status]
+      properties:
+        model_id:
+          type: string
+        rapp_id:
+          $ref: '#/components/schemas/RAppId'
+        baseline_id:
+          type: string
+        status:
+          $ref: '#/components/schemas/TrainStatus'
+        config:
+          type: object
+          additionalProperties: true
+        metrics:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    RAppTrainRequest:
+      type: object
+      required: [baseline_id]
+      properties:
+        baseline_id:
+          type: string
+        config:
+          type: object
+          description: rApp-specific configuration. Free-form to allow app evolution.
+          additionalProperties: true
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+          description: Optional override; if omitted, the platform resolves it via baseline_id.
+
+    RAppInferenceRequest:
+      type: object
+      properties:
+        scenario:
+          type: object
+          description: Narrative or parameters for the inference run.
+          additionalProperties: true
+        output_options:
+          type: object
+          properties:
+            format:
+              type: string
+              enum: [json, geojson, csv]
+              default: json
+            include_cell_level:
+              type: boolean
+              default: true
+          additionalProperties: false
+
+    InferenceResult:
+      type: object
+      properties:
+        model_id:
+          type: string
+        rapp_id:
+          $ref: '#/components/schemas/RAppId'
+        baseline_id:
+          type: string
+        generated_at:
+          type: string
+          format: date-time
+        artifacts:
+          type: array
+          description: URIs to result files (e.g., CSV/GeoJSON) or inline payloads.
+          items:
+            type: object
+            properties:
+              type: { type: string, enum: [json, csv, geojson] }
+              uri: { type: string, format: uri }
+              inline:
+                type: object
+                additionalProperties: true
