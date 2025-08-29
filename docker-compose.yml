@@ -8,7 +8,7 @@ services:
     volumes:
       - ./swagger-specs:/tmp # Mounts the local specs folder
     environment:
-      - SWAGGER_FILE=/tmp/openapi.yaml # Tells editor to look for this file
+      - SWAGGER_FILE=/tmp/merged_updated.yaml # Tells editor to look for this file
 
   swagger-ui:
     image: swaggerapi/swagger-ui
@@ -18,4 +18,4 @@ services:
     volumes:
       - ./swagger-specs:/usr/share/nginx/html/specs # Mounts the same specs folder
     environment:
-      - SWAGGER_JSON=/specs/openapi.yaml # Tells UI where to find the spec file
+      - SWAGGER_JSON=/specs/merged_updated.yaml # Tells UI where to find the spec file

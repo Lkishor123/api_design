@@ -1,0 +1,3081 @@
+﻿openapi: 3.0.1
+info:
+  title: Maveric-Derived Platform API
+  version: 0.2.0
+  description: |
+    Maveric-Derived Platform API
+
+    Overview
+    - Provides endpoints for authentication, organization and user management, baselines/topologies, UE datasets, utilities (data generators), BDT workflows, rApps (train/infer/visualize), and health.
+    - All responses are JSON and consistently wrapped in envelopes for success and error cases.
+
+    Response Envelopes
+    - SuccessEnvelope (2xx):
+      - success: true
+      - data: typed per operation (object/array)
+      - errors: [] (always empty)
+      - message, timestamp: optional informational fields
+      Example:
+      {
+        "success": true,
+        "timestamp": "2025-01-01T12:00:00Z",
+        "message": "optional",
+        "data": { /* operation-specific payload */ },
+        "errors": []
+      }
+    - ErrorEnvelope (4xx/5xx):
+      - success: false
+      - data: {}
+      - errors: array of Error { code: CodeEnum, details: object|null }
+      - message, timestamp: optional informational fields
+      Example:
+      {
+        "success": false,
+        "timestamp": "2025-01-01T12:00:00Z",
+        "message": "Bad request",
+        "data": {},
+        "errors": [ { "code": "BAD_REQUEST", "details": { } } ]
+      }
+
+    Error Codes (CodeEnum) for "code"
+    - BAD_REQUEST (400): request is malformed or invalid
+    - VALIDATION_ERROR (422): semantic validation failed
+    - UNAUTHORIZED (401): missing/invalid authentication
+    - FORBIDDEN (403): authenticated but not permitted
+    - NOT_FOUND (404): resource not found
+    - CONFLICT (409): state conflict (e.g., duplicate key)
+    - RATE_LIMITED (429): rate limit exceeded
+    - INTERNAL_ERROR (500): unexpected server error
+    - DEPENDENCY_ERROR (502/503): upstream/service dependency failure
+    - TIMEOUT (504): operation timed out
+    - JOB_FAILED: asynchronous job failed (maps to an appropriate 4xx/5xx)
+
+    Authentication
+    - JWT Bearer via Authorization header: "Authorization: Bearer <token>".
+    - Public endpoints: /signup, /verify-email, /login, /forgot-password, /reset-password, /health.
+    - Secured endpoints require a valid JWT; some flows (e.g., refresh) expect the refresh token in the bearer header as documented.
+
+    Lists & Pagination
+    - List responses either return an array directly (e.g., data: TrainedModel[]) or an object with items[] and total (e.g., baselines, datasets). Refer to each operation's schema. To implement pagination, use query limit and offset.
+
+    Domains & Endpoints (high level)
+    - Auth: sign up, verify email, login, refresh token, logout, forgot/reset password.
+    - Organization Management: create/get/update/delete orgs; invite users; list org users; manage org user membership.
+    - User Profile: get/update my profile; user details/update; invitations; change password.
+    - Baselines: list, get, update, delete; create from real URLs; create via utils topology generator.
+    - UE Data: list datasets; register dataset by URL.
+    - Utils: mobility and traffic-load dataset generators.
+    - BDT: list models; get model; list training sources; start training.
+    - rApps: list rApps; rApp details; train model; list/get/delete models; run inference; create visualization.
+    - Health: service status.
+
+    Conventions
+    - IDs are strings; many use format: uuid.
+    - Timestamps are RFC 3339 date-time strings (UTC recommended).
+    - RAppId is one of: mro | cco | es | lb. 
+    - TrainStatus is one of: queued | training | ready | failed.
+    - For more, look into defined schemas.
+
+  termsOfService: https://example.com/terms
+  contact:
+    name: Platform API Team
+    email: api@example.com
+  license:
+    name: Apache-2.0
+
+paths:
+  /signup:
+    post:
+      summary: SignUp
+      deprecated: false
+      description: >-
+        User creates new account. Email verification is sent upon successful
+        signup.
+      tags:
+        - Auth
+      parameters:
+        - name: org_id
+          in: query
+          description: Handles sign up via invitation to org (placeholder for future)
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                first_name:
+                  type: string
+                  nullable: true
+                last_name:
+                  type: string
+                  nullable: true
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+                  pattern: >-
+                    ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$
+              required:
+                - username
+                - email
+                - password
+            examples:
+              "1":
+                value:
+                  username: Johnny Hills
+                  email: Houston_Hansen@hotmail.com
+                  first_name: Della
+                  last_name: Wolff
+                  password: SecurePass1!
+                summary: Example 1
+              "2":
+                value:
+                  username: Vincent Cartwright-Gleichner Jr.
+                  email: Lorenz.Bradtke@gmail.com
+                  password: StrongPwd2@
+                summary: Example 2
+      responses:
+        "201":
+          description: Account created successfully. Verification email sent.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/User"
+          headers: {}
+        "400":
+          description: Bad request (e.g., invalid password complexity)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security: []
+  /verify-email:
+    post:
+      summary: Verify Email
+      deprecated: false
+      description: Verify user's email using the token sent via email.
+      tags:
+        - Auth
+      parameters:
+        - name: token
+          in: query
+          description: Verification token from email
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Email verified successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          message:
+                            type: string
+                            example: Email verified
+          headers: {}
+        "400":
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security: []
+  /login:
+    post:
+      summary: LogIn
+      deprecated: false
+      description: User logs in existing account. Requires verified email.
+      tags:
+        - Auth
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+                  format: password
+              required:
+                - username
+                - password
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          access_token:
+                            type: string
+                          refresh_token:
+                            type: string
+                        required:
+                          - access_token
+                          - refresh_token
+          headers: {}
+        "401":
+          description: Unauthorized (invalid credentials)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security: []
+  /refresh-token:
+    get:
+      summary: RefreshToken
+      deprecated: false
+      description: >-
+        Get new access token with refresh token. Refresh token should be passed
+        in Authorization header as Bearer.
+      tags:
+        - Auth
+      parameters: []
+      responses:
+        "200":
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          access_token:
+                            type: string
+                        required:
+                          - access_token
+          headers: {}
+        "401":
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /logout:
+    post:
+      summary: LogOut
+      deprecated: false
+      description: User logs out, invalidating tokens.
+      tags:
+        - Auth
+      parameters: []
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          message:
+                            type: string
+                            default: Logged out successfully
+                        required:
+                          - message
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /forgot-password:
+    post:
+      summary: Forgot Password
+      deprecated: false
+      description: Request a password reset link via email.
+      tags:
+        - Auth
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+              required:
+                - email
+      responses:
+        "200":
+          description: Reset link sent
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          message:
+                            type: string
+                            example: Password reset link sent to email
+          headers: {}
+        "404":
+          description: Email not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security: []
+  /reset-password:
+    patch:
+      summary: Reset Password
+      deprecated: false
+      description: Reset password using the token from email.
+      tags:
+        - Auth
+      parameters:
+        - name: token
+          in: query
+          description: Reset token from email
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                new_password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+                  pattern: >-
+                    ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$
+              required:
+                - new_password
+      responses:
+        "200":
+          description: Password reset successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          message:
+                            type: string
+                            example: Password reset successful
+          headers: {}
+        "400":
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security: []
+  /orgs:
+    post:
+      summary: Org Create
+      deprecated: false
+      description: Create an organization.
+      tags:
+        - Organization Management
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                  nullable: true
+              required:
+                - name
+            examples:
+              "1":
+                value:
+                  name: Ken Tech
+                  email: Florencio_Green-Lang51@hotmail.com
+                summary: Example 1
+              "2":
+                value:
+                  name: Feest-Raynor
+                summary: Example 2
+      responses:
+        "201":
+          description: Organization created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Organization"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /orgs/{org_id}:
+    get:
+      summary: Org Details
+      deprecated: false
+      description: Get details of an organization
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Organization details
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Organization"
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    patch:
+      summary: Org Update
+      deprecated: false
+      description: Update an organization's details
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  nullable: true
+                email:
+                  type: string
+                  format: email
+                  nullable: true
+            examples:
+              "1":
+                value:
+                  name: Preston Quitzon
+                  email: Royal59@hotmail.com
+                summary: Example 1
+              "2":
+                value:
+                  email: Kara35@yahoo.com
+                summary: Example 2
+      responses:
+        "200":
+          description: Updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Organization"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    delete:
+      summary: Org Delete
+      deprecated: false
+      description: Delete an organization (soft delete recommended in impl)
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted successfully
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /orgs/{org_id}/invite:
+    post:
+      summary: Org User Invite
+      deprecated: false
+      description: Invite a user to the organization. Sends email with invite link.
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: user_id
+          in: query
+          description: Not null when user is already signed up
+          required: false
+          schema:
+            type: string
+            format: uuid
+            nullable: true
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+              required:
+                - email
+      responses:
+        "201":
+          description: Invite sent
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          invite_id:
+                            type: string
+                            format: uuid
+                          invite_url:
+                            type: string
+                            format: uri
+                            example: >-
+                              https://api.example.com/api/v1/signup?org_id=some_id
+                        required:
+                          - invite_id
+                          - invite_url
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /orgs/{org_id}/users:
+    get:
+      summary: Org Users
+      deprecated: false
+      description: Get list of users in the organization
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          description: Offset for pagination.
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: search
+          in: query
+          description: Search by username or email
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of users
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/User"
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /orgs/{org_id}/users/{user_id}:
+    get:
+      summary: Org User Details
+      deprecated: false
+      description: Get details of a user in the organization
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: User details
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/User"
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    delete:
+      summary: Org User Delete
+      deprecated: false
+      description: Remove a user from the organization (soft delete recommended)
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted successfully
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /users/{user_id}/invitation:
+    get:
+      summary: User Invitation Details
+      deprecated: false
+      description: Get invitation details if any (placeholder for org invite)
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Invitation details
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          invitation_id:
+                            type: string
+                            format: uuid
+                            nullable: true
+                          invitation_url:
+                            type: string
+                            format: uri
+                            nullable: true
+                          invitee:
+                            type: object
+                            properties:
+                              username:
+                                type: string
+                              email:
+                                type: string
+                                format: email
+                            nullable: true
+                          org:
+                            type: object
+                            properties:
+                              name:
+                                type: string
+                              email:
+                                type: string
+                            nullable: true
+                        required:
+                          - invitation_id
+                          - invitation_url
+                          - invitee
+                          - org
+          headers: {}
+        "404":
+          description: No invitation found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    post:
+      summary: User Invitation Accept
+      deprecated: false
+      description: Accept or reject organization invitation (placeholder)
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: accept
+          in: query
+          description: ""
+          required: true
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: Invitation handled
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          message:
+                            type: string
+                            example: Invitation accepted/rejected
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /me:
+    get:
+      summary: Get my profile
+      deprecated: false
+      description: ""
+      tags:
+        - User Profile Management
+      parameters: []
+      responses:
+        "200":
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/User"
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    patch:
+      summary: Update my profile
+      deprecated: false
+      description: ""
+      tags:
+        - User Profile Management
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                first_name:
+                  type: string
+                last_name:
+                  type: string
+                username:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                avatar_url:
+                  type: string
+                  format: uri
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/User"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /users/{user_id}:
+    get:
+      summary: User Details
+      deprecated: false
+      description: Get user info
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: User details
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/User"
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    patch:
+      summary: User Update
+      deprecated: false
+      description: Update a userâ€™s details
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                  nullable: true
+                email:
+                  type: string
+                  format: email
+                  nullable: true
+                first_name:
+                  type: string
+                  nullable: true
+                last_name:
+                  type: string
+                  nullable: true
+      responses:
+        "200":
+          description: Updated successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/User"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /users/{user_id}/change-password:
+    patch:
+      summary: Change Password
+      deprecated: false
+      description: Change user's password (requires old password for verification)
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                old_password:
+                  type: string
+                  format: password
+                new_password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+                  pattern: >-
+                    ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$
+              required:
+                - old_password
+                - new_password
+      responses:
+        "200":
+          description: Password changed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          message:
+                            type: string
+                            example: Password changed successfully
+          headers: {}
+        "400":
+          description: Invalid old password or complexity
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /baselines:
+    get:
+      summary: List all baselines (topologies)
+      deprecated: false
+      description: ""
+      operationId: listBaselines
+      tags:
+        - Baselines
+      parameters:
+        - name: limit
+          in: query
+          description: Page size.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          description: Offset for pagination.
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Baseline list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/BaselineSummary"
+                          total:
+                            type: integer
+                            minimum: 0
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /baselines/{baseline_id}:
+    get:
+      summary: Get one baseline (topology & data URLs)
+      deprecated: false
+      description: ""
+      operationId: getBaseline
+      tags:
+        - Baselines
+      parameters:
+        - name: baseline_id
+          in: path
+          description: Baseline identifier (string or UUID).
+          required: true
+          example: ""
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Baseline found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BaselineSummary"
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    put:
+      summary: Update baseline metadata or URLs
+      deprecated: false
+      description: ""
+      operationId: updateBaseline
+      tags:
+        - Baselines
+      parameters:
+        - name: baseline_id
+          in: path
+          description: Baseline identifier (string or UUID).
+          required: true
+          example: ""
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BaselineUpdateRequest"
+      responses:
+        "200":
+          description: Updated baseline
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BaselineSummary"
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    delete:
+      summary: Delete a baseline
+      deprecated: false
+      description: ""
+      operationId: deleteBaseline
+      tags:
+        - Baselines
+      parameters:
+        - name: baseline_id
+          in: path
+          description: Baseline identifier (string or UUID).
+          required: true
+          example: ""
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted (no content)
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /baselines/upload:
+    post:
+      summary: Create a baseline from a REAL topology by URL(s)
+      deprecated: false
+      description: >-
+        FE uploads files to object storage (e.g., S3) first, then calls this API
+        with the resulting URLs.
+      operationId: createBaselineFromRealTopology
+      tags:
+        - Baselines
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BaselineCreateRealTopologyRequest"
+            example:
+              baseline_id: topology2
+              details:
+                description: Belongs to Block B of City 1
+              url_to_topo_csv: https://s3.example.com/topologies/topology2.csv
+              url_to_trainingdata_csv: https://s3.example.com/ue/topology2_ue.csv
+      responses:
+        "201":
+          description: Baseline created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BaselineSummary"
+          headers: {}
+        "409":
+          description: Conflict / duplicate key
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /ue-data/datasets:
+    get:
+      summary: List UE datasets available for training
+      deprecated: false
+      description: ""
+      operationId: listUEDatasets
+      tags:
+        - UE Data
+      parameters:
+        - name: limit
+          in: query
+          description: Page size.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          description: Offset for pagination.
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: baseline_id
+          in: query
+          description: Optional filter by baseline_id
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Dataset list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/UEDataset"
+                          total:
+                            type: integer
+                            minimum: 0
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /ue-data/upload:
+    post:
+      summary: Register a REAL UE dataset by URL
+      deprecated: false
+      description: FE uploads to object storage, then registers here.
+      operationId: uploadRealUEDataset
+      tags:
+        - UE Data
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UEDatasetUploadRequest"
+            example:
+              baseline_id: topology1
+              url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+        required: true
+      responses:
+        "201":
+          description: Dataset registered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UEDataset"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /utils/mobility/generate:
+    post:
+      summary: Generate Mobility Data
+      deprecated: false
+      description: Generate a simulated mobility data.
+      operationId: generateMobilityData
+      tags:
+        - Utils
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mobility_model_params:
+                  $ref: "#/components/schemas/MobilityModelParams"
+              required:
+                - mobility_model_params
+      responses:
+        "201":
+          description: Simulated dataset created and registered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          dataset_id:
+                            type: string
+                            format: uuid
+                        required:
+                          - dataset_id
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /baselines/utils/topology/upload:
+    post:
+      summary: Create a baseline via UTILS topology generator
+      deprecated: false
+      description: ""
+      operationId: createBaselineFromUtilsTopology
+      tags:
+        - Utils
+        - Baselines
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BaselineCreateUtilsTopologyRequest"
+            example:
+              baseline_id: topology3
+              details:
+                description: Synthetic grid for City 1 / Block C
+              topology_details:
+                min_lat: 12.9716
+                min_long: 77.5946
+                max_lat: 12.9916
+                max_long: 77.6146
+                num_cell_sites: 6
+                cells_per_site: 3
+                azimuth_degree: 120
+                tower_height_min: 20
+                tower_height_max: 45
+      responses:
+        "201":
+          description: Baseline created (generated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BaselineSummary"
+          headers: {}
+        "409":
+          description: Conflict / duplicate key
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /utils/traffic-load/generate:
+    post:
+      summary: Generate a simulated UE dataset for a baseline
+      deprecated: false
+      description: ""
+      operationId: generateTrafficLoadDataset
+      tags:
+        - Utils
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrafficLoadGenerateRequest"
+            example:
+              baseline_id: topology2
+              simulation_minutes: 60
+              ues_per_cell_mean: 40
+              random_seed: 42
+        required: true
+      responses:
+        "201":
+          description: Simulated dataset created and registered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UEDataset"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /bdt:
+    get:
+      summary: List all trained BDT models
+      deprecated: false
+      description: ""
+      operationId: listBdtModels
+      tags:
+        - BDT
+      parameters:
+        - name: limit
+          in: query
+          description: Page size.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          description: Offset for pagination.
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: baseline_id
+          in: query
+          description: Optional filter by baseline_id
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: BDT models
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/BDTModelSummary"
+                          total:
+                            type: integer
+                            minimum: 0
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /bdt/models/{bdt_id}:
+    get:
+      summary: Get one BDT model
+      deprecated: false
+      description: ""
+      operationId: getBdtModel
+      tags:
+        - BDT
+      parameters:
+        - name: bdt_id
+          in: path
+          description: BDT model identifier.
+          required: true
+          example: ""
+          schema:
+            type: string
+      responses:
+        "200":
+          description: BDT model details
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BDTModelSummary"
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /bdt/train:
+    get:
+      summary: List valid training sources (baselines) for BDT
+      deprecated: false
+      description: ""
+      operationId: listBdtTrainingSources
+      tags:
+        - BDT
+      parameters:
+        - name: limit
+          in: query
+          description: Page size.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          description: Offset for pagination.
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Available baselines to train against
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/BaselineSummary"
+                          total:
+                            type: integer
+                            minimum: 0
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    post:
+      summary: Start training a BDT model for a baseline
+      deprecated: false
+      description: ""
+      operationId: trainBdt
+      tags:
+        - BDT
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BDTTrainRequest"
+            example:
+              baseline_id: topology1
+              details:
+                description: BDT for City 1 / Block A
+              url_to_topo_csv: https://s3.example.com/topologies/topology1.csv
+              url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+              hyperparams:
+                train_test_split: 0.2
+                random_seed: 123
+      responses:
+        "201":
+          description: Training started (model stub created)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BDTModelSummary"
+          headers:
+            Location:
+              description: URL of the created BDT model
+              schema:
+                type: string
+                format: uri
+        "422":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps:
+    get:
+      summary: List rApps
+      deprecated: false
+      description: Get the list of available rApps (MRO, CCO, ES, LB) for the user.
+      tags:
+        - rApps/Registry
+      parameters: []
+      responses:
+        "200":
+          description: List of rApps
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/RApp"
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}:
+    get:
+      summary: rApp Details
+      deprecated: false
+      description: Get details of a specific rApp.
+      tags:
+        - rApps/Registry
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+      responses:
+        "200":
+          description: rApp details
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/RApp"
+          headers: {}
+        "404":
+          description: rApp not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/train:
+    post:
+      summary: rApp Training
+      deprecated: false
+      description: Train an rApp model.
+      tags:
+        - rApps/Training
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bdt_id:
+                  type: string
+                  format: uuid
+                baseline_id:
+                  type: string
+                  format: uuid
+                dataset_id:
+                  type: string
+                  format: uuid
+                params:
+                  type: object
+                  properties: {}
+              required:
+                - bdt_id
+                - baseline_id
+                - dataset_id
+                - params
+      responses:
+        "202":
+          description: Training job accepted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          model_id:
+                            type: string
+                            format: uuid
+                          status:
+                            $ref: "#/components/schemas/TrainStatus"
+                          created_at:
+                            type: string
+                            format: date-time
+                        required:
+                          - model_id
+                          - status
+                          - created_at
+          headers: {}
+        "422":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/models:
+    get:
+      summary: Model List
+      deprecated: false
+      description: Get all trained models for rapp_id
+      tags:
+        - rApps/Trained Models
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: limit
+          in: query
+          description: ""
+          required: false
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          description: ""
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: Models page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/TrainedModel"
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/models/{model_id}:
+    get:
+      summary: Model Details
+      deprecated: false
+      description: ""
+      tags:
+        - rApps/Trained Models
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: model_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Model summary
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/TrainedModel"
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    delete:
+      summary: Model Delete
+      deprecated: false
+      description: Delete a user's trained model.
+      tags:
+        - rApps/Trained Models
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: model_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted successfully
+          headers: {}
+        "404":
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/models/{model_id}/infer:
+    post:
+      summary: Run Inference
+      deprecated: false
+      description: Run inference with a trained rApp model.
+      tags:
+        - rApps/Inference
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: model_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InferenceRequest"
+      responses:
+        "200":
+          description: Inference result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/InferenceResult"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/models/{model_id}/visualize:
+    post:
+      summary: Create Visualization
+      deprecated: false
+      description: Create a visualization artifact for a model/scenario
+      tags:
+        - rApps/Visualization
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: model_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+            example: s3://my-bucket-name/path/to/file
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VisualizationRequest"
+      responses:
+        "201":
+          description: Visualization created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/VisualizationResponse"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /visualizations/{visualization_id}:
+    get:
+      summary: Get a visualization artifact
+      deprecated: false
+      description: ""
+      tags:
+        - rApps/Visualization
+      parameters:
+        - name: visualization_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Visualization
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/VisualizationResponse"
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+
+  /health:
+    get:
+      summary: Health
+      deprecated: false
+      description: check api health
+      tags:
+        - Health
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          status:
+                            $ref: "#/components/schemas/TrainStatus"
+                          service:
+                            type: string
+                            example: platform-api
+                          timestamp:
+                            type: string
+                            format: date-time
+                        required:
+                          - status
+                          - service
+                          - timestamp
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security: []
+components:
+  schemas:
+    BaselineCreateRealTopologyRequest:
+      type: object
+      description: Payload to create a baseline from real topology URLs.
+      required:
+        - baseline_id
+        - details
+        - url_to_topo_csv
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+    BaselineCreateUtilsTopologyRequest:
+      type: object
+      description: Payload to create a baseline via utils topology generator.
+      required:
+        - baseline_id
+        - details
+        - topology_details
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        topology_details:
+          type: object
+          required:
+            - min_lat
+            - min_long
+            - max_lat
+            - max_long
+            - num_cell_sites
+            - cells_per_site
+            - azimuth_degree
+            - tower_height_min
+            - tower_height_max
+          properties:
+            min_lat:
+              type: number
+              minimum: -90
+              maximum: 90
+            min_long:
+              type: number
+              minimum: -180
+              maximum: 180
+            max_lat:
+              type: number
+              minimum: -90
+              maximum: 90
+            max_long:
+              type: number
+              minimum: -180
+              maximum: 180
+            num_cell_sites:
+              type: integer
+              minimum: 1
+            cells_per_site:
+              type: integer
+              minimum: 1
+            azimuth_degree:
+              type: integer
+              minimum: 0
+              maximum: 359
+            tower_height_min:
+              type: number
+              minimum: 0
+            tower_height_max:
+              type: number
+              minimum: 0
+          description: >-
+            Parameters for synthetic topology generation. Bounds define the
+            geographic box.
+    BaselineDetails:
+      type: object
+      description: Descriptive metadata for a baseline.
+      properties:
+        description:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+          properties: {}
+    BaselineSummary:
+      type: object
+      description: Baseline metadata and source URLs.
+      required:
+        - baseline_id
+        - details
+      properties:
+        baseline_id:
+          type: string
+          description: Human-readable or UUID identifier.
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+          description: CSV with network topology (sites, sectors, etc.).
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+          description: CSV with UE/traffic training data mapped to the baseline.
+    BaselineUpdateRequest:
+      type: object
+      description: Payload to update baseline metadata or URLs.
+      properties:
+        baseline_id:
+          type: string
+          description: Optional rename (if supported).
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+    BDTModelSummary:
+      type: object
+      description: Summary of a trained BDT model.
+      required:
+        - bdt_id
+        - baseline_id
+        - status
+      properties:
+        bdt_id:
+          type: string
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        status:
+          $ref: "#/components/schemas/TrainStatus"
+        metrics:
+          type: object
+          additionalProperties: true
+          properties: {}
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    BDTTrainRequest:
+      type: object
+      description: Request to start BDT training.
+      required:
+        - baseline_id
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+          description: >-
+            Optional override; if omitted, the platform resolves it via
+            baseline_id.
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+          description: >-
+            Optional override; if omitted, the platform resolves it via
+            baseline_id.
+        hyperparams:
+          type: object
+          properties:
+            train_test_split:
+              type: number
+              minimum: 0
+              maximum: 0.9
+              default: 0.2
+            random_seed:
+              type: integer
+              minimum: 0
+          additionalProperties: true
+    CodeEnum:
+      type: string
+      description: Standardized error codes mapped to HTTP status classes.
+      enum:
+        - BAD_REQUEST
+        - VALIDATION_ERROR
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - CONFLICT
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - DEPENDENCY_ERROR
+        - TIMEOUT
+        - JOB_FAILED
+    Distribution:
+      type: object
+      description: Distribution parameters used in mobility models.
+      properties:
+        count:
+          type: integer
+          default: 10
+        velocity:
+          type: integer
+          default: 5
+        velocity_variance:
+          type: number
+          format: float
+          default: 1
+      required:
+        - count
+        - velocity
+        - velocity_variance
+    Error:
+      type: object
+      description: Error item with a code and optional details.
+      properties:
+        code:
+          $ref: "#/components/schemas/CodeEnum"
+        details:
+          type: object
+          properties: {}
+          nullable: true
+      required:
+        - code
+        - details
+    ErrorEnvelope:
+      type: object
+      description: Envelope for failure responses (success=false).
+      properties:
+        success:
+          type: boolean
+          enum:
+            - false
+        timestamp:
+          type: string
+          format: date-time
+        message:
+          type: string
+        data:
+          type: object
+          properties: {}
+          additionalProperties: false
+          default: {}
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Error"
+      required:
+        - success
+        - message
+        - data
+        - timestamp
+        - errors
+    InferenceRequest:
+      type: object
+      description: Payload to run model inference.
+      properties:
+        mobility_model_params:
+          $ref: "#/components/schemas/MobilityModelParams"
+          nullable: true
+        tick:
+          type: integer
+          nullable: true
+      required:
+        - mobility_model_params
+        - tick
+    InferenceResult:
+      type: object
+      description: Result of a model inference.
+      properties:
+        model_id:
+          type: string
+          format: uuid
+        rapp_id:
+          $ref: "#/components/schemas/RAppId"
+        baseline_id:
+          type: string
+          format: uuid
+        generated_at:
+          type: string
+          format: date-time
+        artifacts:
+          type: array
+          items:
+            type: object
+            properties: {}
+        recommendations:
+          type: object
+          additionalProperties: true
+          properties: {}
+        metrics:
+          type: object
+          additionalProperties: true
+          properties: {}
+      required:
+        - model_id
+        - rapp_id
+        - baseline_id
+        - generated_at
+        - artifacts
+    MobilityModelParams:
+      type: object
+      description: Parameters for mobility data generation.
+      properties:
+        ue_tracks_generation:
+          type: object
+          properties:
+            params:
+              type: object
+              properties:
+                simulation_duration:
+                  type: integer
+                simulation_time_interval_seconds:
+                  type: number
+                  format: float
+                num_ticks:
+                  type: integer
+                num_batches:
+                  type: integer
+                ue_class_distribution:
+                  type: object
+                  properties:
+                    stationary:
+                      $ref: "#/components/schemas/Distribution"
+                    pedestrian:
+                      $ref: "#/components/schemas/Distribution"
+                    cycliist:
+                      $ref: "#/components/schemas/Distribution"
+                    car:
+                      $ref: "#/components/schemas/Distribution"
+                  required:
+                    - stationary
+                    - pedestrian
+                    - cycliist
+                    - car
+                lat_lon_boundaries:
+                  type: object
+                  properties:
+                    min_lat:
+                      type: number
+                      format: float
+                    max_lat:
+                      type: number
+                      format: float
+                    min_lon:
+                      type: number
+                      format: float
+                    max_lon:
+                      type: number
+                      format: float
+                  required:
+                    - min_lat
+                    - max_lat
+                    - min_lon
+                    - max_lon
+                gauss_markov_params:
+                  type: object
+                  properties:
+                    alpha:
+                      type: number
+                      format: float
+                    variance:
+                      type: number
+                      format: float
+                    rng_seed:
+                      type: integer
+                    lon_x_dims:
+                      type: integer
+                    lon_y_dims:
+                      type: integer
+                  required:
+                    - alpha
+                    - variance
+                    - rng_seed
+                    - lon_x_dims
+                    - lon_y_dims
+              required:
+                - simulation_duration
+                - simulation_time_interval_seconds
+                - num_ticks
+                - num_batches
+                - ue_class_distribution
+                - lat_lon_boundaries
+                - gauss_markov_params
+          required:
+            - params
+      required:
+        - ue_tracks_generation
+    ModelConfig:
+      type: object
+      description: Training/model configuration parameters.
+      properties:
+        bdt_id:
+          type: string
+          format: uuid
+        baseline_id:
+          type: string
+          format: uuid
+        dataset_id:
+          type: string
+          format: uuid
+        params:
+          type: object
+          properties: {}
+          nullable: true
+        additionalProp1:
+          type: object
+          properties: {}
+          nullable: true
+      required:
+        - bdt_id
+        - baseline_id
+        - dataset_id
+        - additionalProp1
+        - params
+    Organization:
+      type: object
+      description: Organization entity.
+      properties:
+        org_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - org_id
+        - name
+        - created_at
+        - updated_at
+    RApp:
+      type: object
+      description: Registry entry for an rApp.
+      properties:
+        rapp_id:
+          $ref: "#/components/schemas/RAppId"
+        name:
+          type: string
+        description:
+          type: string
+      required:
+        - rapp_id
+        - name
+    RAppId:
+      type: string
+      description: Optimization feature/rApp
+      enum:
+        - mro
+        - cco
+        - es
+        - lb
+    SuccessEnvelope:
+      type: object
+      description: Envelope for successful responses (success=true).
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        timestamp:
+          type: string
+          format: date-time
+        message:
+          type: string
+        data: {}
+        errors:
+          type: array
+          items: {}
+          maxItems: 0
+          default: []
+      required:
+        - success
+        - message
+        - data
+        - timestamp
+        - errors
+    TrafficLoadGenerateRequest:
+      type: object
+      description: Request to generate simulated traffic dataset.
+      required:
+        - baseline_id
+      properties:
+        baseline_id:
+          type: string
+        simulation_minutes:
+          type: integer
+          minimum: 1
+          default: 60
+        ues_per_cell_mean:
+          type: integer
+          minimum: 1
+          default: 30
+        random_seed:
+          type: integer
+          minimum: 0
+        notes:
+          type: string
+    TrainedModel:
+      type: object
+      description: A trained rApp model entity.
+      properties:
+        model_id:
+          type: string
+          format: uuid
+        rapp_id:
+          $ref: "#/components/schemas/RAppId"
+        status:
+          $ref: "#/components/schemas/TrainStatus"
+        config:
+          $ref: "#/components/schemas/ModelConfig"
+        metrics:
+          type: object
+          properties:
+            additionalProp1:
+              type: object
+              properties: {}
+          required:
+            - additionalProp1
+        created_at:
+          type: string
+          format: date-time
+      required:
+        - model_id
+        - rapp_id
+        - config
+        - created_at
+        - status
+    TrainStatus:
+      type: string
+      description: Training job status.
+      enum:
+        - queued
+        - training
+        - ready
+        - failed
+    UEDataset:
+      type: object
+      description: UE dataset registered in the platform.
+      required:
+        - dataset_id
+        - source_type
+        - created_at
+      properties:
+        dataset_id:
+          type: string
+        source_type:
+          $ref: "#/components/schemas/UEDatasetSourceType"
+        baseline_id:
+          type: string
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+        created_at:
+          type: string
+          format: date-time
+        stats:
+          type: object
+          additionalProperties: true
+          properties: {}
+    UEDatasetSourceType:
+      type: string
+      description: Source type of a UE dataset.
+      enum:
+        - real
+        - utils_traffic_load
+    UEDatasetUploadRequest:
+      type: object
+      description: Payload to register a UE dataset by URL.
+      required:
+        - baseline_id
+        - url_to_trainingdata_csv
+      properties:
+        baseline_id:
+          type: string
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+    User:
+      type: object
+      description: User profile entity.
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+          nullable: true
+        last_name:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        is_verified:
+          type: boolean
+          default: false
+      required:
+        - user_id
+        - username
+        - email
+        - created_at
+        - updated_at
+        - is_verified
+    VisualizationRequest:
+      type: object
+      description: Request to create a visualization artifact.
+      properties:
+        scenario:
+          type: object
+          properties:
+            description:
+              type: string
+            timeslot:
+              type: string
+              format: date-time
+            what_if_changes:
+              type: object
+              properties:
+                additional_small_cells:
+                  type: integer
+        output_options:
+          type: object
+          properties:
+            format:
+              type: string
+            include_cell_level:
+              type: boolean
+          required:
+            - format
+            - include_cell_level
+      required:
+        - scenario
+        - output_options
+    VisualizationResponse:
+      type: object
+      description: Visualization artifact metadata and location.
+      required:
+        - visualization_id
+        - url
+        - type
+        - artifacts
+      properties:
+        visualization_id:
+          type: string
+          format: uuid
+        model_id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - map
+            - chart
+            - table
+        artifacts:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+              uri:
+                type: string
+              inline:
+                type: object
+                properties:
+                  additionalProp1:
+                    type: object
+                    properties: {}
+                required:
+                  - additionalProp1
+            required:
+              - type
+              - uri
+              - inline
+        url:
+          type: string
+          format: uri
+        meta:
+          type: object
+          additionalProperties: true
+          properties: {}
+  securitySchemes:
+    api_key:
+      type: apiKey
+      name: api_key
+      in: header
+    jwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+# servers: []
+security:
+  - jwt: []
