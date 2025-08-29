@@ -1,0 +1,3021 @@
+openapi: 3.0.1
+info:
+  title: Maveric-Derived Platform API
+  version: 0.1.0
+  description: |
+    API for managing radio network optimization:
+    - Authentication & user management
+    - Organization management & user invitations  
+    - Baselines (radio topologies) management
+    - UE data ingestion (real & simulated)
+    - Utility generators for synthetic topologies and traffic loads
+    - Bayesian Digital Twin (BDT) model training
+    - rApps registry, training & inference
+    - Visualization
+
+    Frontend internal routes:
+    - /dashboard (router only)
+      - /baseline → list/upload/manage topologies ("Baselines") 
+      - /smoconnect → upload real UE datasets
+      - /bdt → view models; /bdt/train → pick baseline, train BDT
+      - /optimization → choose an rApp, configure/train
+      - /visualisation → select a trained rApp model and run inference
+
+  termsOfService: https://example.com/terms
+  contact:
+    name: Platform API Team
+    email: api@example.com
+  license:
+    name: Apache-2.0
+
+externalDocs:
+  description: Maveric upstream repository
+  url: https://github.com/lf-connectivity/maveric
+
+servers:
+  - url: https://api.example.com/v1
+    description: Production
+  - url: http://localhost:8080/v1
+    description: Local development
+
+tags:
+  - name: Auth
+  - name: Organization Management
+  - name: User Profile Management
+  - name: Baselines
+    description: Create/list/update/delete radio topology “baselines”.
+  - name: UE Data
+    description: Ingest and list UE training datasets (real or simulated).
+  - name: Utils
+    description: Utility generators (e.g., synthetic topology or traffic load).
+  - name: BDT
+    description: Configure and train Bayesian Digital Twin models.
+  - name: rApps/Registry
+  - name: rApps/Training
+  - name: rApps/Trained Models
+  - name: rApps/Inference
+  - name: rApps/Visualization
+  - name: Jobs
+  - name: Health
+
+paths:
+  /signup:
+    post:
+      summary: SignUp
+      deprecated: false
+      description: >-
+        User creates new account. Email verification is sent upon successful
+        signup.
+      tags:
+        - Auth
+      parameters:
+        - name: org_id
+          in: query
+          description: Handles sign up via invitation to org (placeholder for future)
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                first_name:
+                  type: string
+                  nullable: true
+                last_name:
+                  type: string
+                  nullable: true
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+                  pattern: >-
+                    ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$
+              required:
+                - username
+                - email
+                - password
+            examples:
+              "1":
+                value:
+                  username: Johnny Hills
+                  email: Houston_Hansen@hotmail.com
+                  first_name: Della
+                  last_name: Wolff
+                  password: SecurePass1!
+                summary: Example 1
+              "2":
+                value:
+                  username: Vincent Cartwright-Gleichner Jr.
+                  email: Lorenz.Bradtke@gmail.com
+                  password: StrongPwd2@
+                summary: Example 2
+      responses:
+        "201":
+          description: Account created successfully. Verification email sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers: {}
+        "400":
+          description: Bad request (e.g., invalid password complexity)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+        "409":
+          description: Conflict (e.g., username or email already exists)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security: []
+  /verify-email:
+    post:
+      summary: Verify Email
+      deprecated: false
+      description: Verify user's email using the token sent via email.
+      tags:
+        - Auth
+      parameters:
+        - name: token
+          in: query
+          description: Verification token from email
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Email verified successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Email verified
+          headers: {}
+        "400":
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security: []
+  /login:
+    post:
+      summary: LogIn
+      deprecated: false
+      description: User logs in existing account. Requires verified email.
+      tags:
+        - Auth
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+                  format: password
+              required:
+                - username
+                - password
+            examples: {}
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+                  refresh_token:
+                    type: string
+                required:
+                  - access_token
+                  - refresh_token
+          headers: {}
+        "401":
+          description: Unauthorized (invalid credentials)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+        "403":
+          description: Forbidden (email not verified)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security: []
+  /refresh-token:
+    get:
+      summary: RefreshToken
+      deprecated: false
+      description: >-
+        Get new access token with refresh token. Refresh token should be passed
+        in Authorization header as Bearer.
+      tags:
+        - Auth
+      parameters: []
+      responses:
+        "200":
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+                required:
+                  - access_token
+          headers: {}
+        "401":
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /logout:
+    post:
+      summary: LogOut
+      deprecated: false
+      description: User logs out, invalidating tokens.
+      tags:
+        - Auth
+      parameters: []
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    default: Logged out successfully
+                required:
+                  - message
+          headers: {}
+      security:
+        - jwt: []
+  /forgot-password:
+    post:
+      summary: Forgot Password
+      deprecated: false
+      description: Request a password reset link via email.
+      tags:
+        - Auth
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+              required:
+                - email
+            examples: {}
+      responses:
+        "200":
+          description: Reset link sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Password reset link sent to email
+          headers: {}
+        "404":
+          description: Email not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security: []
+  /reset-password:
+    patch:
+      summary: Reset Password
+      deprecated: false
+      description: Reset password using the token from email.
+      tags:
+        - Auth
+      parameters:
+        - name: token
+          in: query
+          description: Reset token from email
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                new_password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+                  pattern: >-
+                    ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$
+              required:
+                - new_password
+            examples: {}
+      responses:
+        "200":
+          description: Password reset successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Password reset successful
+          headers: {}
+        "400":
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security: []
+  /orgs:
+    post:
+      summary: Org Create
+      deprecated: false
+      description: Create an organization.
+      tags:
+        - Organization Management
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                  nullable: true
+              required:
+                - name
+            examples:
+              "1":
+                value:
+                  name: Ken Tech
+                  email: Florencio_Green-Lang51@hotmail.com
+                summary: Example 1
+              "2":
+                value:
+                  name: Feest-Raynor
+                summary: Example 2
+      responses:
+        "201":
+          description: Organization created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /orgs/{org_id}:
+    get:
+      summary: Org Details
+      deprecated: false
+      description: Get details of an organization
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Organization details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+    patch:
+      summary: Org Update
+      deprecated: false
+      description: Update an organization's details
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  nullable: true
+                email:
+                  type: string
+                  format: email
+                  nullable: true
+            examples:
+              "1":
+                value:
+                  name: Preston Quitzon
+                  email: Royal59@hotmail.com
+                summary: Example 1
+              "2":
+                value:
+                  email: Kara35@yahoo.com
+                summary: Example 2
+      responses:
+        "200":
+          description: Updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+    delete:
+      summary: Org Delete
+      deprecated: false
+      description: Delete an organization (soft delete recommended in impl)
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted successfully
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /orgs/{org_id}/invite:
+    post:
+      summary: Org User Invite
+      deprecated: false
+      description: Invite a user to the organization. Sends email with invite link.
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: user_id
+          in: query
+          description: Not null when user is already signed up
+          required: false
+          schema:
+            type: string
+            format: uuid
+            nullable: true
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+              required:
+                - email
+            examples: {}
+      responses:
+        "201":
+          description: Invite sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invite_id:
+                    type: string
+                    format: uuid
+                  invite_url:
+                    type: string
+                    format: uri
+                    example: https://api.example.com/api/v1/signup?org_id=some_id
+                required:
+                  - invite_id
+                  - invite_url
+              example:
+                invite_id: "35"
+                invite_url: https://api.example.com/api/v1/signup?org_id=some_id
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /orgs/{org_id}/users:
+    get:
+      summary: Org Users
+      deprecated: false
+      description: Get list of users in the organization
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          description: Page number
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          description: Items per page
+          required: false
+          schema:
+            type: integer
+            default: 20
+        - name: search
+          in: query
+          description: Search by username or email
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+          headers: {}
+      security:
+        - jwt: []
+  /orgs/{org_id}/users/{user_id}:
+    get:
+      summary: Org User Details
+      deprecated: false
+      description: Get details of a user in the organization
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: User details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+    delete:
+      summary: Org User Delete
+      deprecated: false
+      description: Remove a user from the organization (soft delete recommended)
+      tags:
+        - Organization Management
+      parameters:
+        - name: org_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted successfully
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /users/{user_id}/invitation:
+    get:
+      summary: User Invitation Details
+      deprecated: false
+      description: Get invitation details if any (placeholder for org invite)
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Invitation details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invitation_id:
+                    type: string
+                    format: uuid
+                    nullable: true
+                  invitation_url:
+                    type: string
+                    format: uri
+                    nullable: true
+                  invitee:
+                    type: object
+                    properties:
+                      username:
+                        type: string
+                      email:
+                        type: string
+                        format: email
+                    nullable: true
+                  org:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      email:
+                        type: string
+                    nullable: true
+                required:
+                  - invitation_id
+                  - invitation_url
+                  - invitee
+                  - org
+          headers: {}
+        "404":
+          description: No invitation found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+    post:
+      summary: User Invitation Accept
+      deprecated: false
+      description: Accept or reject organization invitation (placeholder)
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+        - name: accept
+          in: query
+          description: ""
+          required: true
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: Invitation handled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Invitation accepted/rejected
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /me:
+    get:
+      summary: Get my profile
+      deprecated: false
+      description: ""
+      tags:
+        - User Profile Management
+      parameters: []
+      responses:
+        "200":
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers: {}
+      security:
+        - jwt: []
+    patch:
+      summary: Update my profile
+      deprecated: false
+      description: ""
+      tags:
+        - User Profile Management
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                first_name:
+                  type: string
+                last_name:
+                  type: string
+                username:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                avatar_url:
+                  type: string
+                  format: uri
+            examples: {}
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers: {}
+      security:
+        - jwt: []
+  /users/{user_id}:
+    get:
+      summary: User Details
+      deprecated: false
+      description: Get user info
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: User details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers: {}
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+    patch:
+      summary: User Update
+      deprecated: false
+      description: Update a user’s details
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                  nullable: true
+                email:
+                  type: string
+                  format: email
+                  nullable: true
+                first_name:
+                  type: string
+                  nullable: true
+                last_name:
+                  type: string
+                  nullable: true
+            examples: {}
+      responses:
+        "200":
+          description: Updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers: {}
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /users/{user_id}/change-password:
+    patch:
+      summary: Change Password
+      deprecated: false
+      description: Change user's password (requires old password for verification)
+      tags:
+        - User Profile Management
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                old_password:
+                  type: string
+                  format: password
+                new_password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+                  pattern: >-
+                    ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$
+              required:
+                - old_password
+                - new_password
+            examples: {}
+      responses:
+        "200":
+          description: Password changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Password changed successfully
+          headers: {}
+        "400":
+          description: Invalid old password or complexity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /baselines:
+    get:
+      tags: [Baselines]
+      summary: List all baselines (topologies)
+      operationId: listBaselines
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: Baseline list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BaselineSummary"
+                  total:
+                    type: integer
+                    minimum: 0
+              examples:
+                example:
+                  value:
+                    items:
+                      - baseline_id: topology1
+                        details:
+                          description: Belongs to Block A of City 1
+                        url_to_topo_csv: https://s3.example.com/topologies/topology1.csv
+                        url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+                      - baseline_id: topology2
+                        details:
+                          description: Belongs to Block B of City 1
+                        url_to_topo_csv: https://s3.example.com/topologies/topology2.csv
+                        url_to_trainingdata_csv: https://s3.example.com/ue/topology2_ue.csv
+                    total: 2
+
+  /baselines/{baseline_id}:
+    get:
+      tags: [Baselines]
+      summary: Get one baseline (topology & data URLs)
+      operationId: getBaseline
+      parameters:
+        - $ref: "#/components/parameters/baseline_id"
+      responses:
+        "200":
+          description: Baseline found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BaselineSummary"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Baselines]
+      summary: Update baseline metadata or URLs
+      operationId: updateBaseline
+      parameters:
+        - $ref: "#/components/parameters/baseline_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BaselineUpdateRequest"
+      responses:
+        "200":
+          description: Updated baseline
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BaselineSummary"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Baselines]
+      summary: Delete a baseline
+      operationId: deleteBaseline
+      parameters:
+        - $ref: "#/components/parameters/baseline_id"
+      responses:
+        "204":
+          description: Deleted (no content)
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /baselines/upload:
+    post:
+      tags: [Baselines]
+      summary: Create a baseline from a REAL topology by URL(s)
+      description: FE uploads files to object storage (e.g., S3) first, then calls this API with the resulting URLs.
+      operationId: createBaselineFromRealTopology
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BaselineCreateRealTopologyRequest"
+            examples:
+              example:
+                value:
+                  baseline_id: topology2
+                  details:
+                    description: Belongs to Block B of City 1
+                  url_to_topo_csv: https://s3.example.com/topologies/topology2.csv
+                  url_to_trainingdata_csv: https://s3.example.com/ue/topology2_ue.csv
+      responses:
+        "201":
+          description: Baseline created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BaselineSummary"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /baselines/utils/topology/upload:
+    post:
+      tags: [Utils, Baselines]
+      summary: Create a baseline via UTILS topology generator
+      operationId: createBaselineFromUtilsTopology
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BaselineCreateUtilsTopologyRequest"
+            examples:
+              example:
+                value:
+                  baseline_id: topology3
+                  details:
+                    description: Synthetic grid for City 1 / Block C
+                  topology_details:
+                    min_lat: 12.9716
+                    min_long: 77.5946
+                    max_lat: 12.9916
+                    max_long: 77.6146
+                    num_cell_sites: 6
+                    cells_per_site: 3
+                    azimuth_degree: 120
+                    tower_height_min: 20
+                    tower_height_max: 45
+      responses:
+        "201":
+          description: Baseline created (generated)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BaselineSummary"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /ue-data/datasets:
+    get:
+      tags: [UE Data]
+      summary: List UE datasets available for training
+      operationId: listUEDatasets
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+        - name: baseline_id
+          in: query
+          schema:
+            type: string
+          description: Optional filter by baseline_id
+      responses:
+        "200":
+          description: Dataset list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/UEDataset"
+                  total:
+                    type: integer
+                    minimum: 0
+
+  /ue-data/upload:
+    post:
+      tags: [UE Data]
+      summary: Register a REAL UE dataset by URL
+      description: FE uploads to object storage, then registers here.
+      operationId: uploadRealUEDataset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UEDatasetUploadRequest"
+            examples:
+              example:
+                value:
+                  baseline_id: topology1
+                  url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+      responses:
+        "201":
+          description: Dataset registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UEDataset"
+
+  /utils/traffic-load/generate:
+    post:
+      tags: [Utils, UE Data]
+      summary: Generate a simulated UE dataset for a baseline
+      operationId: generateTrafficLoad
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrafficLoadGenerateRequest"
+            examples:
+              example:
+                value:
+                  baseline_id: topology2
+                  simulation_minutes: 60
+                  ues_per_cell_mean: 40
+                  random_seed: 42
+      responses:
+        "201":
+          description: Simulated dataset created and registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UEDataset"
+
+  /bdt:
+    get:
+      tags: [BDT]
+      summary: List all trained BDT models
+      operationId: listBdtModels
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+        - name: baseline_id
+          in: query
+          schema:
+            type: string
+          description: Optional filter by baseline_id
+      responses:
+        "200":
+          description: BDT models
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BDTModelSummary"
+                  total:
+                    type: integer
+                    minimum: 0
+
+  /bdt/models/{bdt_id}:
+    get:
+      tags: [BDT]
+      summary: Get one BDT model
+      operationId: getBdtModel
+      parameters:
+        - $ref: "#/components/parameters/bdt_id"
+      responses:
+        "200":
+          description: BDT model details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BDTModelSummary"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /bdt/train:
+    get:
+      tags: [BDT]
+      summary: List valid training sources (baselines) for BDT
+      operationId: listBdtTrainingSources
+      responses:
+        "200":
+          description: Available baselines to train against
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BaselineSummary"
+                  total:
+                    type: integer
+                    minimum: 0
+              examples:
+                example:
+                  value:
+                    items:
+                      - baseline_id: topology1
+                        details:
+                          description: Belongs to Block A of City 1
+                        url_to_topo_csv: https://s3.example.com/topologies/topology1.csv
+                        url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+                    total: 1
+    post:
+      tags: [BDT]
+      summary: Start training a BDT model for a baseline
+      operationId: trainBdt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BDTTrainRequest"
+            examples:
+              example:
+                value:
+                  baseline_id: topology1
+                  details:
+                    description: BDT for City 1 / Block A
+                  url_to_topo_csv: https://s3.example.com/topologies/topology1.csv
+                  url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+                  hyperparams:
+                    train_test_split: 0.2
+                    random_seed: 123
+      responses:
+        "201":
+          description: Training started (model stub created)
+          headers:
+            Location:
+              description: URL of the created BDT model
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BDTModelSummary"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
+  /rapps:
+    get:
+      summary: List rApps
+      deprecated: false
+      description: Get the list of available rApps (MRO, CCO, ES, LB) for the user.
+      tags:
+        - rApps/Registry
+      parameters: []
+      responses:
+        "200":
+          description: List of rApps
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RApp"
+              example:
+                - rapp_id: mro
+                  name: Mobility Robustness Optimization
+                  description: >-
+                    Strenuus ventus optio assumenda. Agnitio capillus una barba
+                    sapiente atque ademptio alo sum calculus. Vester creber
+                    succurro.
+                - rapp_id: es
+                  name: Energy Savings
+                  description: >-
+                    Strenuus ventus optio assumenda. Agnitio capillus una barba
+                    sapiente atque ademptio alo sum calculus. Vester creber
+                    succurro.
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}:
+    get:
+      summary: rApp Details
+      deprecated: false
+      description: Get details of a specific rApp.
+      tags:
+        - rApps/Registry
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: rApp details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RApp"
+              example:
+                rapp_id: es
+                name: Energy Savings
+                description: >-
+                  Strenuus ventus optio assumenda. Agnitio capillus una barba
+                  sapiente atque ademptio alo sum calculus. Vester creber
+                  succurro.
+          headers: {}
+        "404":
+          description: rApp not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/train:
+    post:
+      summary: rApp Training
+      deprecated: false
+      description: Train an rApp model.
+      tags:
+        - rApps/Training
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bdt_id:
+                  $ref: "#/components/schemas/S3Url"
+                baseline_id:
+                  type: string
+                  format: uuid
+                ue_data_id:
+                  $ref: "#/components/schemas/S3Url"
+                params:
+                  type: object
+                  properties: {}
+              required:
+                - bdt_id
+                - baseline_id
+                - ue_data_id
+                - params
+            example:
+              bdt_id: s3://bucket-name/path/to/file
+              baseline_id: "4"
+              ue_data_id: s3://bucket-name/path/to/file
+              params: {}
+      responses:
+        "202":
+          description: Training job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobAccepted"
+          headers: {}
+        "422":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/models:
+    get:
+      summary: Model List
+      deprecated: false
+      description: Get all trained models for rapp_id
+      tags:
+        - rApps/Trained Models
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: limit
+          in: query
+          description: ""
+          required: false
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          description: ""
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: Models page
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TrainedModel"
+              example:
+                - model_id: s3://bucket-name/path/to/file
+                  job:
+                    job_id: "87"
+                    job_type: es
+                    status: queued
+                    config:
+                      bdt:
+                        bdt_id: s3://bucket-name/path/to/file
+                        name: Lana Orn
+                        job:
+                          job_id: "27"
+                          job_type: Strategist
+                          status: failed
+                          config:
+                            baseline_id: "48"
+                            name: Gustavo Ortiz V
+                            topology_id: s3://bucket-name/path/to/file
+                            site_config_id: s3://bucket-name/path/to/file
+                            ue_training_dataset_id: s3://bucket-name/path/to/file
+                          model_id: s3://bucket-name/path/to/file
+                          created_at: "2025-08-27T15:57:13.801Z"
+                          updated_at: "2026-03-03"
+                          completed_at: "2025-08-28T01:11:15.215Z"
+                          completion_time: "2025-08-28T00:54:54.433Z"
+                          error:
+                            code: 13
+                            message: >-
+                              Theologus debilito natus vix. Cito degero at
+                              cultellus aqua. Odit tempora creator ventus
+                              angulus.
+                            details: null
+                      baseline:
+                        baseline_id: "18"
+                        name: Kari Bailey
+                        topology_id: s3://bucket-name/path/to/file
+                        site_config_id: s3://bucket-name/path/to/file
+                        ue_training_dataset_id: s3://bucket-name/path/to/file
+                      ue_data_id: s3://bucket-name/path/to/file
+                      params: {}
+                      additionalProp1: {}
+                    model_id: "78"
+                    created_at: "2025-08-28T05:17:13.007Z"
+                    updated_at: "2025-07-27"
+                    completed_at: "2025-08-27T20:25:37.586Z"
+                    completion_time: "2025-08-28T00:39:41.694Z"
+                    error: null
+                  rapp_id: mro
+                  config:
+                    bdt:
+                      bdt_id: s3://bucket-name/path/to/file
+                      name: Lionel Miller
+                      job:
+                        job_id: "88"
+                        job_type: Consultant
+                        status: running
+                        config:
+                          baseline_id: "3"
+                          name: Arthur O'Hara
+                          topology_id: s3://bucket-name/path/to/file
+                          site_config_id: s3://bucket-name/path/to/file
+                          ue_training_dataset_id: s3://bucket-name/path/to/file
+                        model_id: null
+                        created_at: "2025-08-27T16:26:35.244Z"
+                        updated_at: "2025-05-19"
+                        completed_at: "2025-08-27T19:09:57.395Z"
+                        completion_time: "2025-08-27T13:19:30.934Z"
+                        error:
+                          code: 30
+                          message: >-
+                            Aufero odit aggero cotidie convoco et speculum
+                            umquam beatae. Allatus beatae cenaculum modi cornu
+                            comedo caterva bellicus. Vesper assumenda carpo
+                            consectetur.
+                          details: null
+                    baseline:
+                      baseline_id: "26"
+                      name: Dr. Sam Jacobson
+                      topology_id: s3://bucket-name/path/to/file
+                      site_config_id: s3://bucket-name/path/to/file
+                      ue_training_dataset_id: s3://bucket-name/path/to/file
+                    ue_data_id: s3://bucket-name/path/to/file
+                    params: {}
+                    additionalProp1: {}
+                  metrics:
+                    additionalProp1: {}
+                  created_at: "2025-08-27T22:20:51.092Z"
+                - model_id: s3://bucket-name/path/to/file
+                  job:
+                    job_id: "31"
+                    job_type: es
+                    status: failed
+                    config:
+                      bdt:
+                        bdt_id: s3://bucket-name/path/to/file
+                        name: Mr. Matthew Schultz
+                        job:
+                          job_id: "13"
+                          job_type: Facilitator
+                          status: completed
+                          config:
+                            baseline_id: "87"
+                            name: Rufus Windler DVM
+                            topology_id: s3://bucket-name/path/to/file
+                            site_config_id: s3://bucket-name/path/to/file
+                            ue_training_dataset_id: s3://bucket-name/path/to/file
+                          model_id: null
+                          created_at: "2025-08-28T08:40:37.677Z"
+                          updated_at: "2026-04-04"
+                          completed_at: "2025-08-28T09:28:28.199Z"
+                          completion_time: "2025-08-27T23:01:44.896Z"
+                          error:
+                            code: 12
+                            message: >-
+                              Arbustum ascisco concido surgo ultra ultra.
+                              Arbustum conatus adipisci adnuo viduo. Utor
+                              inflammatio occaecati strues excepturi adamo
+                              avaritia tripudio.
+                            details: commodo pariatur in velit ea
+                      baseline:
+                        baseline_id: "4"
+                        name: Ms. Paulette Kunde
+                        topology_id: s3://bucket-name/path/to/file
+                        site_config_id: s3://bucket-name/path/to/file
+                        ue_training_dataset_id: s3://bucket-name/path/to/file
+                      ue_data_id: s3://bucket-name/path/to/file
+                      params: {}
+                      additionalProp1: {}
+                    model_id: "60"
+                    created_at: "2025-08-27T20:01:51.460Z"
+                    updated_at: "2025-12-18"
+                    completed_at: "2025-08-28T06:06:18.192Z"
+                    completion_time: "2025-08-27T21:32:34.093Z"
+                    error:
+                      code: 53
+                      message: >-
+                        Verbum solus demonstro sunt astrum excepturi cito
+                        curiositas deduco. Neque cresco veritatis maxime modi
+                        cenaculum vos. Degusto vociferor delectus talis bonus
+                        cogo versus aeternus.
+                      details: null
+                  rapp_id: mro
+                  config:
+                    bdt:
+                      bdt_id: s3://bucket-name/path/to/file
+                      name: Sheila Treutel
+                      job:
+                        job_id: "62"
+                        job_type: Director
+                        status: queued
+                        config:
+                          baseline_id: "61"
+                          name: Arturo D'Amore
+                          topology_id: s3://bucket-name/path/to/file
+                          site_config_id: s3://bucket-name/path/to/file
+                          ue_training_dataset_id: s3://bucket-name/path/to/file
+                        model_id: null
+                        created_at: "2025-08-28T03:17:03.657Z"
+                        updated_at: "2025-07-30"
+                        completed_at: "2025-08-28T10:55:41.569Z"
+                        completion_time: "2025-08-27T15:25:10.367Z"
+                        error:
+                          code: 79
+                          message: >-
+                            Tyrannus urbanus accedo. Contra aggero amaritudo
+                            cohaero. Numquam ipsam centum officia degusto.
+                          details: null
+                    baseline:
+                      baseline_id: "66"
+                      name: Domingo Spinka MD
+                      topology_id: s3://bucket-name/path/to/file
+                      site_config_id: s3://bucket-name/path/to/file
+                      ue_training_dataset_id: s3://bucket-name/path/to/file
+                    ue_data_id: s3://bucket-name/path/to/file
+                    params: {}
+                    additionalProp1: {}
+                  metrics:
+                    additionalProp1: {}
+                  created_at: "2025-08-28T09:17:02.811Z"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/models/{model_id}:
+    get:
+      summary: Model Details
+      deprecated: false
+      description: ""
+      tags:
+        - rApps/Trained Models
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: model_id
+          in: path
+          description: ""
+          required: true
+          example: s3://my-bucket-name/path/to/file
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Model summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainedModel"
+              example:
+                model_id: s3://bucket-name/path/to/file
+                job:
+                  job_id: "34"
+                  job_type: lb
+                  status: completed
+                  config:
+                    bdt:
+                      bdt_id: s3://bucket-name/path/to/file
+                      name: Martin Braun
+                      job:
+                        job_id: "66"
+                        job_type: Specialist
+                        status: failed
+                        config:
+                          baseline_id: "34"
+                          name: Marcus Lueilwitz
+                          topology_id: s3://bucket-name/path/to/file
+                          site_config_id: s3://bucket-name/path/to/file
+                          ue_training_dataset_id: s3://bucket-name/path/to/file
+                        model_id: s3://bucket-name/path/to/file
+                        created_at: "2025-08-27T21:14:52.455Z"
+                        updated_at: "2025-09-30"
+                        completed_at: "2025-08-27T14:39:18.327Z"
+                        completion_time: "2025-08-28T00:39:37.609Z"
+                        error:
+                          code: 89
+                          message: >-
+                            Non ad laboriosam administratio clibanus solio casso
+                            deinde vir. Unus depromo iusto. Vito aliquid appello
+                            curtus patria.
+                          details: null
+                    baseline:
+                      baseline_id: "24"
+                      name: Elmer Lindgren-Senger
+                      topology_id: s3://bucket-name/path/to/file
+                      site_config_id: s3://bucket-name/path/to/file
+                      ue_training_dataset_id: s3://bucket-name/path/to/file
+                    ue_data_id: s3://bucket-name/path/to/file
+                    params: {}
+                  model_id: "31"
+                  created_at: "2025-08-27T17:03:07.853Z"
+                  updated_at: "2025-04-19"
+                  completed_at: "2025-08-28T07:51:58.231Z"
+                  completion_time: "2025-08-27T18:10:46.255Z"
+                  error:
+                    code: 14
+                    message: >-
+                      Atrocitas ulterius veritas. Supplanto contabesco tenax.
+                      Vesco quidem defluo.
+                    details: proident
+                rapp_id: lb
+                config:
+                  bdt:
+                    bdt_id: s3://bucket-name/path/to/file
+                    name: Sandra Jakubowski
+                    job:
+                      job_id: "87"
+                      job_type: Facilitator
+                      status: queued
+                      config:
+                        baseline_id: "67"
+                        name: Ed Rohan
+                        topology_id: s3://bucket-name/path/to/file
+                        site_config_id: s3://bucket-name/path/to/file
+                        ue_training_dataset_id: s3://bucket-name/path/to/file
+                      model_id: s3://bucket-name/path/to/file
+                      created_at: "2025-08-27T14:52:08.161Z"
+                      updated_at: "2025-06-16"
+                      completed_at: "2025-08-28T01:48:02.150Z"
+                      completion_time: "2025-08-28T01:36:23.900Z"
+                      error:
+                        code: 43
+                        message: >-
+                          Vis ustilo voluptas curriculum tergeo alioqui. Clarus
+                          summisse comes textilis aegrus aestas alioqui conservo
+                          aegre. Vulticulus aqua comedo.
+                        details: aliqua ea consectetur consequat Lorem
+                  baseline:
+                    baseline_id: "4"
+                    name: Derrick Simonis-Cormier
+                    topology_id: s3://bucket-name/path/to/file
+                    site_config_id: s3://bucket-name/path/to/file
+                    ue_training_dataset_id: s3://bucket-name/path/to/file
+                  ue_data_id: s3://bucket-name/path/to/file
+                  params: {}
+                metrics: {}
+                created_at: "2025-08-28T02:33:10.831Z"
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+    delete:
+      summary: Model Delete
+      deprecated: false
+      description: Delete a user's trained model.
+      tags:
+        - rApps/Trained Models
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: model_id
+          in: path
+          description: ""
+          required: true
+          example: s3://my-bucket-name/path/to/file
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted successfully
+          headers: {}
+        "404":
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/models/{model_id}/infer:
+    post:
+      summary: Run Inference
+      deprecated: false
+      description: Run inference with a trained rApp model.
+      tags:
+        - rApps/Inference
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: model_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+            example: s3://my-bucket-name/path/to/file
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InferenceRequest"
+            example:
+              params:
+                mobility_params: {}
+                tick: 12686925
+      responses:
+        "200":
+          description: Inference result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InferenceResult"
+              example:
+                model_id: s3://bucket-name/path/to/file
+                rapp_id: cco
+                baseline_id: "94"
+                generated_at: "2025-08-28T07:24:20.204Z"
+                artifacts:
+                  - type: nisi mollit sunt velit
+                    uri: do nisi non
+                    inline:
+                      additionalProp1: {}
+                recommendations:
+                  laborumd: 43142103
+                metrics:
+                  eaf98: amet labore cupidatat qui Ut
+                  esse_a: true
+          headers: {}
+      security:
+        - jwt: []
+  /rapps/{rapp_id}/models/{model_id}/visualize:
+    post:
+      summary: Create Visualization
+      deprecated: false
+      description: Create a visualization artifact for a model/scenario
+      tags:
+        - rApps/Visualization
+      parameters:
+        - name: rapp_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+            enum:
+              - mro
+              - cco
+              - es
+              - lb
+        - name: model_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+            example: s3://my-bucket-name/path/to/file
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VisualizationRequest"
+            examples: {}
+      responses:
+        "201":
+          description: Visualization created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisualizationResponse"
+          headers: {}
+      security:
+        - jwt: []
+  /visualizations/{visualization_id}:
+    get:
+      summary: Get a visualization artifact
+      deprecated: false
+      description: ""
+      tags:
+        - rApps/Visualization
+      parameters:
+        - name: visualization_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Visualization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisualizationResponse"
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /{user_id}/jobs/{job_id}:
+    get:
+      summary: Job Details
+      deprecated: false
+      description: Get a job info
+      tags:
+        - Jobs
+      parameters:
+        - name: user_id
+          in: path
+          description: ""
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: job_id
+          in: path
+          description: ""
+          required: true
+          example: ""
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Job status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /jobs:
+    get:
+      summary: List Jobs
+      deprecated: false
+      description: Get list of available jobs
+      tags:
+        - Jobs
+      parameters: []
+      responses:
+        "200":
+          description: Job status
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Job"
+              example:
+                - job_id: "62"
+                  job_type: cco
+                  status: running
+                  config:
+                    bdt:
+                      bdt_id: s3://bucket-name/path/to/file
+                      name: Miss Janis Brown
+                      job:
+                        job_id: "7"
+                        job_type: Supervisor
+                        status: queued
+                        config:
+                          baseline_id: "12"
+                          baseline_name: Carrie Abbott
+                          topology_id: s3://bucket-name/path/to/file
+                          site_config_id: s3://bucket-name/path/to/file
+                          ue_training_dataset_id: s3://bucket-name/path/to/file
+                        model_id: s3://bucket-name/path/to/file
+                        created_at: "2025-08-28T08:58:13.330Z"
+                        updated_at: "2025-01-16"
+                        completed_at: "2025-08-27T14:16:03.185Z"
+                        completion_time: "2025-08-28T04:30:00.619Z"
+                        error:
+                          code: 56
+                          message: >-
+                            Fugiat ubi curatio vesica. Capitulus pax tubineus
+                            trado. Vitiosus auctus tres thymbra cognomen animi
+                            colligo universe.
+                          details: Lorem fugiat in
+                    baseline:
+                      baseline_id: "23"
+                      baseline_name: Priscilla Pagac IV
+                      topology_id: s3://bucket-name/path/to/file
+                      site_config_id: s3://bucket-name/path/to/file
+                      ue_training_dataset_id: s3://bucket-name/path/to/file
+                    ue_data_id: s3://bucket-name/path/to/file
+                    params: {}
+                    additionalProp1: {}
+                  model_id: "53"
+                  created_at: "2025-08-27T20:22:01.481Z"
+                  updated_at: "2026-05-23"
+                  completed_at: "2025-08-28T06:25:48.530Z"
+                  completion_time: "2025-08-27T23:32:30.229Z"
+                  error: null
+                - job_id: "100"
+                  job_type: cco
+                  status: failed
+                  config:
+                    bdt:
+                      bdt_id: s3://bucket-name/path/to/file
+                      name: Ross Hessel
+                      job:
+                        job_id: "10"
+                        job_type: Supervisor
+                        status: completed
+                        config:
+                          baseline_id: "52"
+                          baseline_name: Theresa Harber
+                          topology_id: s3://bucket-name/path/to/file
+                          site_config_id: s3://bucket-name/path/to/file
+                          ue_training_dataset_id: s3://bucket-name/path/to/file
+                        model_id: null
+                        created_at: "2025-08-28T02:16:15.635Z"
+                        updated_at: "2025-09-02"
+                        completed_at: "2025-08-28T08:33:40.440Z"
+                        completion_time: "2025-08-27T21:28:00.307Z"
+                        error:
+                          code: 75
+                          message: >-
+                            Aedificium voluptate ulciscor nemo. Cattus
+                            substantia fugiat eligendi. Tamisium laboriosam
+                            aperio.
+                          details: null
+                    baseline:
+                      baseline_id: "8"
+                      baseline_name: Yolanda Hermiston
+                      topology_id: s3://bucket-name/path/to/file
+                      site_config_id: s3://bucket-name/path/to/file
+                      ue_training_dataset_id: s3://bucket-name/path/to/file
+                    ue_data_id: s3://bucket-name/path/to/file
+                    params: {}
+                    additionalProp1: {}
+                  model_id: "2"
+                  created_at: "2025-08-28T04:34:21.228Z"
+                  updated_at: "2025-01-03"
+                  completed_at: "2025-08-28T07:18:15.100Z"
+                  completion_time: "2025-08-28T00:15:10.104Z"
+                  error:
+                    code: 6
+                    message: >-
+                      Admitto cubitum peior absens fugiat amplexus adhuc condico
+                      deludo. Cohaero tenuis vilis vaco ventito cattus quam.
+                      Cogo delicate conservo neque.
+                    details: est dolore qui exercitation
+                - job_id: "85"
+                  job_type: mro
+                  status: running
+                  config:
+                    bdt:
+                      bdt_id: s3://bucket-name/path/to/file
+                      name: Kathy Macejkovic
+                      job:
+                        job_id: "81"
+                        job_type: Specialist
+                        status: queued
+                        config:
+                          baseline_id: "77"
+                          baseline_name: Laverne Cole-Shanahan
+                          topology_id: s3://bucket-name/path/to/file
+                          site_config_id: s3://bucket-name/path/to/file
+                          ue_training_dataset_id: s3://bucket-name/path/to/file
+                        model_id: s3://bucket-name/path/to/file
+                        created_at: "2025-08-27T13:19:55.369Z"
+                        updated_at: "2025-02-27"
+                        completed_at: "2025-08-28T03:04:45.795Z"
+                        completion_time: "2025-08-28T12:11:50.192Z"
+                        error:
+                          code: 33
+                          message: >-
+                            Ducimus spiculum tempore combibo volubilis antiquus
+                            apud vulnus beneficium ad. In virga audeo corrupti
+                            vitium vacuus fuga amplexus spero terra. Decerno
+                            ipsum adamo amoveo thermae ubi.
+                          details: Ut ipsum
+                    baseline:
+                      baseline_id: "53"
+                      baseline_name: Meredith O'Conner
+                      topology_id: s3://bucket-name/path/to/file
+                      site_config_id: s3://bucket-name/path/to/file
+                      ue_training_dataset_id: s3://bucket-name/path/to/file
+                    ue_data_id: s3://bucket-name/path/to/file
+                    params: {}
+                    additionalProp1: {}
+                  model_id: "43"
+                  created_at: "2025-08-27T14:22:29.434Z"
+                  updated_at: "2026-02-08"
+                  completed_at: "2025-08-28T00:41:54.975Z"
+                  completion_time: "2025-08-28T07:12:26.492Z"
+                  error: null
+          headers: {}
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers: {}
+      security:
+        - jwt: []
+  /health:
+    get:
+      summary: Health
+      deprecated: false
+      description: check api health
+      tags:
+        - Health
+      parameters: []
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  service:
+                    type: string
+                    example: platform-api
+                  time:
+                    type: string
+                    format: date-time
+                required:
+                  - status
+                  - service
+                  - time
+          headers: {}
+      security: []
+components:
+  parameters:
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+      description: Page size.
+    offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+      description: Offset for pagination.
+    baseline_id:
+      name: baseline_id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Baseline identifier (string or UUID).
+    bdt_id:
+      name: bdt_id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: BDT model identifier.
+  schemas:
+    User:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+          nullable: true
+        last_name:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        is_verified:
+          type: boolean
+          default: false
+      required:
+        - user_id
+        - username
+        - email
+        - created_at
+        - updated_at
+        - is_verified
+    Organization:
+      type: object
+      properties:
+        org_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - org_id
+        - name
+        - created_at
+        - updated_at
+    ApiResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        type:
+          type: string
+        message:
+          type: string
+    Error:
+      type: object
+      properties:
+        code:
+          $ref: "#/components/schemas/CodeEnum"
+        errors:
+          type: object
+          properties: {}
+      required:
+        - code
+    RApp:
+      type: object
+      properties:
+        rapp_id:
+          $ref: "#/components/schemas/RAppId"
+        name:
+          type: string
+        description:
+          type: string
+      required:
+        - rapp_id
+        - name
+    TrainedModel:
+      type: object
+      properties:
+        model_id:
+          $ref: "#/components/schemas/S3Url"
+        job:
+          $ref: "#/components/schemas/Job"
+        rapp_id:
+          $ref: "#/components/schemas/RAppId"
+        config:
+          $ref: "#/components/schemas/ModelConfig"
+        metrics:
+          type: object
+          properties:
+            additionalProp1:
+              type: object
+              properties: {}
+          required:
+            - additionalProp1
+        created_at:
+          type: string
+          format: date-time
+      required:
+        - model_id
+        - job
+        - rapp_id
+        - config
+        - created_at
+    RAppId:
+      type: string
+      description: Optimization feature/rApp
+      enum:
+        - mro
+        - cco
+        - es
+        - lb
+    S3Url:
+      type: string
+      description: S3 object URL (either s3://... or https://...s3...)
+      anyOf:
+        - pattern: ^s3://[a-z0-9.\-]+(?:/[^\s]+)*$
+        - pattern: ^https://[a-z0-9.\-]+\.s3[.\-][^/]+/.*$
+      example: s3://bucket-name/path/to/file
+    Pagination:
+      type: object
+      required:
+        - page
+        - limit
+        - total
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+    JobAccepted:
+      type: object
+      required:
+        - job_id
+        - status
+        - created_at
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: queued
+          example: queued
+        created_at:
+          type: string
+          format: date-time
+    Job:
+      type: object
+      required:
+        - job_id
+        - status
+        - model_id
+        - job_type
+        - created_at
+        - config
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        job_type:
+          type: string
+          enum:
+            - mro
+            - cco
+            - es
+            - lb
+          description: mro | cco | es | lb
+        status:
+          type: string
+          enum:
+            - queued
+            - running
+            - completed
+            - failed
+        config:
+          $ref: "#/components/schemas/ModelConfig"
+        model_id:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        completion_time:
+          type: string
+          format: duration
+        error:
+          $ref: "#/components/schemas/Error"
+          nullable: true
+    InferenceRequest:
+      type: object
+      properties:
+        params:
+          type: object
+          properties:
+            mobility_params:
+              type: object
+              properties: {}
+              nullable: true
+            tick:
+              type: integer
+              format: int32
+              nullable: true
+          required:
+            - mobility_params
+            - tick
+      required:
+        - params
+    InferenceResult:
+      type: object
+      properties:
+        model_id:
+          $ref: "#/components/schemas/S3Url"
+        rapp_id:
+          $ref: "#/components/schemas/RAppId"
+        baseline_id:
+          type: string
+          format: uuid
+        generated_at:
+          type: string
+          format: date-time
+        artifacts:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+              uri:
+                type: string
+              inline:
+                type: object
+                properties:
+                  additionalProp1:
+                    type: object
+                    properties: {}
+                required:
+                  - additionalProp1
+            required:
+              - type
+              - uri
+              - inline
+        recommendations:
+          type: object
+          additionalProperties: true
+          properties: {}
+        metrics:
+          type: object
+          additionalProperties: true
+          properties: {}
+      required:
+        - model_id
+        - rapp_id
+        - baseline_id
+        - generated_at
+        - artifacts
+    VisualizationResponse:
+      type: object
+      required:
+        - visualization_id
+        - url
+        - type
+      properties:
+        visualization_id:
+          type: string
+        model_id:
+          type: string
+        type:
+          type: string
+          enum:
+            - map
+            - chart
+            - table
+        url:
+          type: string
+          format: uri
+        meta:
+          type: object
+          additionalProperties: true
+          properties: {}
+    ModelConfig:
+      type: object
+      properties:
+        bdt:
+          $ref: "#/components/schemas/TrainedBDT"
+        baseline:
+          $ref: "#/components/schemas/Baseline"
+        ue_data_id:
+          $ref: "#/components/schemas/S3Url"
+        params:
+          type: object
+          properties: {}
+        additionalProp1:
+          type: object
+          properties: {}
+      required:
+        - bdt
+        - baseline
+        - ue_data_id
+        - additionalProp1
+    Baseline:
+      type: object
+      properties:
+        baseline_id:
+          type: string
+          format: uuid
+        baseline_name:
+          type: string
+        topology_id:
+          $ref: "#/components/schemas/S3Url"
+        site_config_id:
+          description: contains elevation degrees
+          $ref: "#/components/schemas/S3Url"
+        ue_training_dataset_id:
+          $ref: "#/components/schemas/S3Url"
+      required:
+        - baseline_id
+        - topology_id
+        - site_config_id
+        - ue_training_dataset_id
+        - baseline_name
+    TrainedBDT:
+      type: object
+      properties:
+        bdt_id:
+          $ref: "#/components/schemas/S3Url"
+        name:
+          type: string
+        job:
+          $ref: "#/components/schemas/BDTJob"
+      required:
+        - bdt_id
+        - job
+    BDTJob:
+      type: object
+      required:
+        - job_id
+        - status
+        - model_id
+        - job_type
+        - created_at
+        - config
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        job_type:
+          type: string
+          default: bdt
+          description: "default: bdt"
+        status:
+          type: string
+          enum:
+            - queued
+            - running
+            - completed
+            - failed
+        config:
+          $ref: "#/components/schemas/Baseline"
+        model_id:
+          $ref: "#/components/schemas/S3Url"
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        completion_time:
+          type: string
+          format: duration
+        error:
+          $ref: "#/components/schemas/Error"
+    CodeEnum:
+      type: string
+      enum:
+        - BAD_REQUEST
+        - VALIDATION_ERROR
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - CONFLICT
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - DEPENDENCY_ERROR
+        - TIMEOUT
+        - JOB_FAILED
+    Envelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          type: object
+          properties: {}
+          nullable: true
+        issue:
+          $ref: "#/components/schemas/Error"
+      required:
+        - success
+        - message
+        - data
+    VisualizationRequest:
+      type: object
+      properties:
+        scenario:
+          type: object
+          properties:
+            description:
+              type: string
+            timeslot:
+              type: string
+              format: date-time
+            what_if_changes:
+              type: object
+              properties:
+                additional_small_cells:
+                  type: integer
+        output_options:
+          type: object
+          properties:
+            format:
+              type: string
+            include_cell_level:
+              type: boolean
+          required:
+            - format
+            - include_cell_level
+      required:
+        - scenario
+        - output_options
+    NotFound: &ref_0
+      $ref: "#/components/schemas/Error"
+    Unprocessable: *ref_0
+
+    # pasted from original: baseline-before RAppId
+    BaselineDetails:
+      type: object
+      properties:
+        description:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+
+    BaselineSummary:
+      type: object
+      required: [baseline_id, details]
+      properties:
+        baseline_id:
+          type: string
+          description: Human-readable or UUID identifier.
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+          description: CSV with network topology (sites, sectors, etc.).
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+          description: CSV with UE/traffic training data mapped to the baseline.
+
+    BaselineCreateRealTopologyRequest:
+      type: object
+      required: [baseline_id, details, url_to_topo_csv]
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+
+    BaselineCreateUtilsTopologyRequest:
+      type: object
+      required: [baseline_id, details, topology_details]
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        topology_details:
+          type: object
+          required:
+            - min_lat
+            - min_long
+            - max_lat
+            - max_long
+            - num_cell_sites
+            - cells_per_site
+            - azimuth_degree
+            - tower_height_min
+            - tower_height_max
+          properties:
+            min_lat: { type: number, minimum: -90, maximum: 90 }
+            min_long: { type: number, minimum: -180, maximum: 180 }
+            max_lat: { type: number, minimum: -90, maximum: 90 }
+            max_long: { type: number, minimum: -180, maximum: 180 }
+            num_cell_sites: { type: integer, minimum: 1 }
+            cells_per_site: { type: integer, minimum: 1 }
+            azimuth_degree: { type: integer, minimum: 0, maximum: 359 }
+            tower_height_min: { type: number, minimum: 0 }
+            tower_height_max: { type: number, minimum: 0 }
+          description: Parameters for synthetic topology generation. Bounds define the geographic box.
+
+    BaselineUpdateRequest:
+      type: object
+      properties:
+        baseline_id:
+          type: string
+          description: Optional rename (if supported).
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+
+    UEDatasetSourceType:
+      type: string
+      enum: [real, utils_traffic_load]
+
+    UEDataset:
+      type: object
+      required: [dataset_id, source_type, created_at]
+      properties:
+        dataset_id:
+          type: string
+        source_type:
+          $ref: "#/components/schemas/UEDatasetSourceType"
+        baseline_id:
+          type: string
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+        created_at:
+          type: string
+          format: date-time
+        stats:
+          type: object
+          additionalProperties: true
+
+    UEDatasetUploadRequest:
+      type: object
+      required: [baseline_id, url_to_trainingdata_csv]
+      properties:
+        baseline_id:
+          type: string
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+
+    TrafficLoadGenerateRequest:
+      type: object
+      required: [baseline_id]
+      properties:
+        baseline_id:
+          type: string
+        simulation_minutes:
+          type: integer
+          minimum: 1
+          default: 60
+        ues_per_cell_mean:
+          type: integer
+          minimum: 1
+          default: 30
+        random_seed:
+          type: integer
+          minimum: 0
+        notes:
+          type: string
+
+    TrainStatus:
+      type: string
+      enum: [queued, training, ready, failed]
+
+    BDTModelSummary:
+      type: object
+      required: [bdt_id, baseline_id, status]
+      properties:
+        bdt_id:
+          type: string
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        status:
+          $ref: "#/components/schemas/TrainStatus"
+        metrics:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    BDTTrainRequest:
+      type: object
+      required: [baseline_id]
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+          description: Optional override; if omitted, the platform resolves it via baseline_id.
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+          description: Optional override; if omitted, the platform resolves it via baseline_id.
+        hyperparams:
+          type: object
+          properties:
+            train_test_split:
+              type: number
+              minimum: 0.0
+              maximum: 0.9
+              default: 0.2
+            random_seed:
+              type: integer
+              minimum: 0
+          additionalProperties: true
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            example:
+              value: { code: "not_found", message: "Resource was not found" }
+    Conflict:
+      description: Conflict / duplicate key
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            example:
+              value: { code: "conflict", message: "baseline_id already exists" }
+    Unprocessable:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            example:
+              value:
+                code: "validation_error"
+                message: "Missing url_to_trainingdata_csv"
+                details:
+                  field: "url_to_trainingdata_csv"
+  securitySchemes:
+    api_key:
+      type: apiKey
+      name: api_key
+      in: header
+    jwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+# servers: []
+security: []
