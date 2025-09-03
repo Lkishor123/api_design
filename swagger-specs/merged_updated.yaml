@@ -1,7 +1,7 @@
 ﻿openapi: 3.0.1
 info:
   title: Maveric-Derived Platform API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Maveric-Derived Platform API
 
@@ -66,7 +66,7 @@ info:
     - UE Data: list datasets; register dataset by URL.
     - Utils: mobility and traffic-load dataset generators.
     - BDT: list models; get model; list training sources; start training.
-    - rApps: list rApps; rApp details; train model; list/get/delete models; run inference; create visualization.
+    - rApps: list rApps; rApp details; train model; list/get/delete models; run inference and get visualization data.
     - Health: service status.
 
     Conventions
@@ -82,6 +82,20 @@ info:
     email: api@example.com
   license:
     name: Apache-2.0
+
+tags:
+  - name: Auth
+  - name: Organization Management
+  - name: User Profile Management
+  - name: Baselines
+  - name: UE Data
+  - name: Utils
+  - name: BDT
+  - name: rApps/Registry
+  - name: rApps/Training
+  - name: rApps/Trained Models
+  - name: rApps/Inference
+  - name: Health
 
 paths:
   /signup:
@@ -1651,215 +1665,6 @@ paths:
           headers: {}
       security:
         - jwt: []
-  /bdt:
-    get:
-      summary: List all trained BDT models
-      deprecated: false
-      description: ""
-      operationId: listBdtModels
-      tags:
-        - BDT
-      parameters:
-        - name: limit
-          in: query
-          description: Page size.
-          required: false
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 200
-            default: 50
-        - name: offset
-          in: query
-          description: Offset for pagination.
-          required: false
-          schema:
-            type: integer
-            minimum: 0
-            default: 0
-        - name: baseline_id
-          in: query
-          description: Optional filter by baseline_id
-          required: false
-          schema:
-            type: string
-      responses:
-        "200":
-          description: BDT models
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          items:
-                            type: array
-                            items:
-                              $ref: "#/components/schemas/BDTModelSummary"
-                          total:
-                            type: integer
-                            minimum: 0
-          headers: {}
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-          headers: {}
-      security:
-        - jwt: []
-  /bdt/models/{bdt_id}:
-    get:
-      summary: Get one BDT model
-      deprecated: false
-      description: ""
-      operationId: getBdtModel
-      tags:
-        - BDT
-      parameters:
-        - name: bdt_id
-          in: path
-          description: BDT model identifier.
-          required: true
-          example: ""
-          schema:
-            type: string
-      responses:
-        "200":
-          description: BDT model details
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/BDTModelSummary"
-          headers: {}
-        "404":
-          description: Resource not found
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-          headers: {}
-      security:
-        - jwt: []
-  /bdt/train:
-    get:
-      summary: List valid training sources (baselines) for BDT
-      deprecated: false
-      description: ""
-      operationId: listBdtTrainingSources
-      tags:
-        - BDT
-      parameters:
-        - name: limit
-          in: query
-          description: Page size.
-          required: false
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 200
-            default: 50
-        - name: offset
-          in: query
-          description: Offset for pagination.
-          required: false
-          schema:
-            type: integer
-            minimum: 0
-            default: 0
-      responses:
-        "200":
-          description: Available baselines to train against
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          items:
-                            type: array
-                            items:
-                              $ref: "#/components/schemas/BaselineSummary"
-                          total:
-                            type: integer
-                            minimum: 0
-          headers: {}
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-          headers: {}
-      security:
-        - jwt: []
-    post:
-      summary: Start training a BDT model for a baseline
-      deprecated: false
-      description: ""
-      operationId: trainBdt
-      tags:
-        - BDT
-      parameters: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/BDTTrainRequest"
-            example:
-              baseline_id: topology1
-              details:
-                description: BDT for City 1 / Block A
-              url_to_topo_csv: https://s3.example.com/topologies/topology1.csv
-              url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
-              hyperparams:
-                train_test_split: 0.2
-                random_seed: 123
-      responses:
-        "201":
-          description: Training started (model stub created)
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/BDTModelSummary"
-          headers:
-            Location:
-              description: URL of the created BDT model
-              schema:
-                type: string
-                format: uri
-        "422":
-          description: Validation error
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-          headers: {}
-      security:
-        - jwt: []
   /rapps:
     get:
       summary: List rApps
@@ -2199,6 +2004,16 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/InferenceRequest"
+            examples:
+              "1":
+                value: "// CCO\r\n{\r\n    \"mobility_model_params\": null,\r\n    \"tick\": null\r\n}"
+                summary: Example 1
+              "2":
+                value: "// MRO\r\n{\r\n    \"mobility_model_params\": {\r\n        \"ue_tracks_generation\": {\r\n            \"params\": {\r\n                \"simulation_duration\": -77794275,\r\n                \"simulation_time_interval_seconds\": -76178872.55615467,\r\n                \"num_ticks\": 1,\r\n                \"num_batches\": 3,\r\n                \"ue_class_distribution\": {\r\n                    \"stationary\": {\r\n                        \"count\": -95839120,\r\n                        \"velocity\": -74292890,\r\n                        \"velocity_variance\": -35639990.13651224\r\n                    },\r\n                    \"pedestrian\": {\r\n                        \"count\": 27849908,\r\n                        \"velocity\": 9360063,\r\n                        \"velocity_variance\": 9052458.757870048\r\n                    },\r\n                    \"cycliist\": {\r\n                        \"count\": -21535745,\r\n                        \"velocity\": 11964521,\r\n                        \"velocity_variance\": 89746263.05274785\r\n                    },\r\n                    \"car\": {\r\n                        \"count\": 51853174,\r\n                        \"velocity\": -39796913,\r\n                        \"velocity_variance\": 46261576.37655783\r\n                    }\r\n                },\r\n                \"lat_lon_boundaries\": {\r\n                    \"min_lat\": 60878425.96652311,\r\n                    \"max_lat\": 67580476.43621242,\r\n                    \"min_lon\": 28722327.91845481,\r\n                    \"max_lon\": -45684642.36607306\r\n                },\r\n                \"gauss_markov_params\": {\r\n                    \"alpha\": 12480006.994416445,\r\n                    \"variance\": 90359144.82955697,\r\n                    \"rng_seed\": -91498364,\r\n                    \"lon_x_dims\": -58856206,\r\n                    \"lon_y_dims\": 75027749\r\n                }\r\n            }\r\n        }\r\n    },\r\n    \"tick\": null\r\n}"
+                summary: Example 2
+              "3":
+                value: "// ES/LB\r\n{\r\n    \"mobility_model_params\": null,\r\n    \"tick\": 34\r\n}"
+                summary: Example 3
       responses:
         "200":
           description: Inference result
@@ -2210,7 +2025,24 @@ paths:
                   - type: object
                     properties:
                       data:
-                        $ref: "#/components/schemas/InferenceResult"
+                        $ref: "#/components/schemas/InferenceResponse"
+              example:
+                success: true
+                timestamp: "1756921319"
+                message: >-
+                  Aspicio temeritas cribro usque carus conculco defessus earum
+                  trado et. Saepe vilitas theatrum absorbeo candidus depulso.
+                  Valeo decens audio denego cogo thorax arto.
+                data:
+                  model_id: "85"
+                  rapp_id: mro
+                  baseline_id: "23"
+                  tick: 23
+                  cells: null
+                  metrics:
+                    hyst: 42.5
+                    ttt: 7
+                errors: []
           headers: {}
         "400":
           description: Bad request
@@ -2222,82 +2054,41 @@ paths:
           headers: {}
       security:
         - jwt: []
-  /rapps/{rapp_id}/models/{model_id}/visualize:
-    post:
-      summary: Create Visualization
-      deprecated: false
-      description: Create a visualization artifact for a model/scenario
-      tags:
-        - rApps/Visualization
-      parameters:
-        - name: rapp_id
-          in: path
-          description: ""
-          required: true
-          example: ""
-          schema:
-            type: string
-            enum:
-              - mro
-              - cco
-              - es
-              - lb
-        - name: model_id
-          in: path
-          description: ""
-          required: true
-          example: ""
-          schema:
-            type: string
-            format: uuid
-            example: s3://my-bucket-name/path/to/file
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/VisualizationRequest"
-      responses:
-        "201":
-          description: Visualization created
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/VisualizationResponse"
-          headers: {}
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-          headers: {}
-      security:
-        - jwt: []
-  /visualizations/{visualization_id}:
+  /bdt:
     get:
-      summary: Get a visualization artifact
+      summary: List all trained BDT models
       deprecated: false
       description: ""
+      operationId: listBdtModels
       tags:
-        - rApps/Visualization
+        - BDT
       parameters:
-        - name: visualization_id
-          in: path
-          description: ""
-          required: true
-          example: ""
+        - name: limit
+          in: query
+          description: Page size.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          description: Offset for pagination.
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: baseline_id
+          in: query
+          description: Optional filter by baseline_id
+          required: false
           schema:
             type: string
-            format: uuid
       responses:
         "200":
-          description: Visualization
+          description: BDT models
           content:
             application/json:
               schema:
@@ -2306,7 +2097,54 @@ paths:
                   - type: object
                     properties:
                       data:
-                        $ref: "#/components/schemas/VisualizationResponse"
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/BDTModelSummary"
+                          total:
+                            type: integer
+                            minimum: 0
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+  /bdt/models/{bdt_id}:
+    get:
+      summary: Get one BDT model
+      deprecated: false
+      description: ""
+      operationId: getBdtModel
+      tags:
+        - BDT
+      parameters:
+        - name: bdt_id
+          in: path
+          description: BDT model identifier.
+          required: true
+          example: ""
+          schema:
+            type: string
+      responses:
+        "200":
+          description: BDT model details
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BDTModelSummary"
           headers: {}
         "404":
           description: Resource not found
@@ -2318,7 +2156,113 @@ paths:
           headers: {}
       security:
         - jwt: []
-
+  /bdt/train:
+    get:
+      summary: List valid training sources (baselines) for BDT
+      deprecated: false
+      description: ""
+      operationId: listBdtTrainingSources
+      tags:
+        - BDT
+      parameters:
+        - name: limit
+          in: query
+          description: Page size.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          description: Offset for pagination.
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Available baselines to train against
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/BaselineSummary"
+                          total:
+                            type: integer
+                            minimum: 0
+          headers: {}
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
+    post:
+      summary: Start training a BDT model for a baseline
+      deprecated: false
+      description: ""
+      operationId: trainBdt
+      tags:
+        - BDT
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BDTTrainRequest"
+            example:
+              baseline_id: topology1
+              details:
+                description: BDT for City 1 / Block A
+              url_to_topo_csv: https://s3.example.com/topologies/topology1.csv
+              url_to_trainingdata_csv: https://s3.example.com/ue/topology1_ue.csv
+              hyperparams:
+                train_test_split: 0.2
+                random_seed: 123
+      responses:
+        "201":
+          description: Training started (model stub created)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BDTModelSummary"
+          headers:
+            Location:
+              description: URL of the created BDT model
+              schema:
+                type: string
+                format: uri
+        "422":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+          headers: {}
+      security:
+        - jwt: []
   /health:
     get:
       summary: Health
@@ -2364,310 +2308,85 @@ paths:
       security: []
 components:
   schemas:
-    BaselineCreateRealTopologyRequest:
+    User:
       type: object
-      description: Payload to create a baseline from real topology URLs.
-      required:
-        - baseline_id
-        - details
-        - url_to_topo_csv
+      description: User profile entity.
       properties:
-        baseline_id:
+        user_id:
           type: string
-        details:
-          $ref: "#/components/schemas/BaselineDetails"
-        url_to_topo_csv:
+          format: uuid
+        username:
           type: string
-          format: uri
-        url_to_trainingdata_csv:
+        email:
           type: string
-          format: uri
-    BaselineCreateUtilsTopologyRequest:
-      type: object
-      description: Payload to create a baseline via utils topology generator.
-      required:
-        - baseline_id
-        - details
-        - topology_details
-      properties:
-        baseline_id:
+          format: email
+        first_name:
           type: string
-        details:
-          $ref: "#/components/schemas/BaselineDetails"
-        topology_details:
-          type: object
-          required:
-            - min_lat
-            - min_long
-            - max_lat
-            - max_long
-            - num_cell_sites
-            - cells_per_site
-            - azimuth_degree
-            - tower_height_min
-            - tower_height_max
-          properties:
-            min_lat:
-              type: number
-              minimum: -90
-              maximum: 90
-            min_long:
-              type: number
-              minimum: -180
-              maximum: 180
-            max_lat:
-              type: number
-              minimum: -90
-              maximum: 90
-            max_long:
-              type: number
-              minimum: -180
-              maximum: 180
-            num_cell_sites:
-              type: integer
-              minimum: 1
-            cells_per_site:
-              type: integer
-              minimum: 1
-            azimuth_degree:
-              type: integer
-              minimum: 0
-              maximum: 359
-            tower_height_min:
-              type: number
-              minimum: 0
-            tower_height_max:
-              type: number
-              minimum: 0
-          description: >-
-            Parameters for synthetic topology generation. Bounds define the
-            geographic box.
-    BaselineDetails:
-      type: object
-      description: Descriptive metadata for a baseline.
-      properties:
-        description:
+          nullable: true
+        last_name:
           type: string
-        metadata:
-          type: object
-          additionalProperties: true
-          properties: {}
-    BaselineSummary:
-      type: object
-      description: Baseline metadata and source URLs.
-      required:
-        - baseline_id
-        - details
-      properties:
-        baseline_id:
-          type: string
-          description: Human-readable or UUID identifier.
-        details:
-          $ref: "#/components/schemas/BaselineDetails"
-        url_to_topo_csv:
-          type: string
-          format: uri
-          description: CSV with network topology (sites, sectors, etc.).
-        url_to_trainingdata_csv:
-          type: string
-          format: uri
-          description: CSV with UE/traffic training data mapped to the baseline.
-    BaselineUpdateRequest:
-      type: object
-      description: Payload to update baseline metadata or URLs.
-      properties:
-        baseline_id:
-          type: string
-          description: Optional rename (if supported).
-        details:
-          $ref: "#/components/schemas/BaselineDetails"
-        url_to_topo_csv:
-          type: string
-          format: uri
-        url_to_trainingdata_csv:
-          type: string
-          format: uri
-    BDTModelSummary:
-      type: object
-      description: Summary of a trained BDT model.
-      required:
-        - bdt_id
-        - baseline_id
-        - status
-      properties:
-        bdt_id:
-          type: string
-        baseline_id:
-          type: string
-        details:
-          $ref: "#/components/schemas/BaselineDetails"
-        status:
-          $ref: "#/components/schemas/TrainStatus"
-        metrics:
-          type: object
-          additionalProperties: true
-          properties: {}
+          nullable: true
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
-    BDTTrainRequest:
-      type: object
-      description: Request to start BDT training.
-      required:
-        - baseline_id
-      properties:
-        baseline_id:
-          type: string
-        details:
-          $ref: "#/components/schemas/BaselineDetails"
-        url_to_topo_csv:
-          type: string
-          format: uri
-          description: >-
-            Optional override; if omitted, the platform resolves it via
-            baseline_id.
-        url_to_trainingdata_csv:
-          type: string
-          format: uri
-          description: >-
-            Optional override; if omitted, the platform resolves it via
-            baseline_id.
-        hyperparams:
-          type: object
-          properties:
-            train_test_split:
-              type: number
-              minimum: 0
-              maximum: 0.9
-              default: 0.2
-            random_seed:
-              type: integer
-              minimum: 0
-          additionalProperties: true
-    CodeEnum:
-      type: string
-      description: Standardized error codes mapped to HTTP status classes.
-      enum:
-        - BAD_REQUEST
-        - VALIDATION_ERROR
-        - UNAUTHORIZED
-        - FORBIDDEN
-        - NOT_FOUND
-        - CONFLICT
-        - RATE_LIMITED
-        - INTERNAL_ERROR
-        - DEPENDENCY_ERROR
-        - TIMEOUT
-        - JOB_FAILED
-    Distribution:
-      type: object
-      description: Distribution parameters used in mobility models.
-      properties:
-        count:
-          type: integer
-          default: 10
-        velocity:
-          type: integer
-          default: 5
-        velocity_variance:
-          type: number
-          format: float
-          default: 1
-      required:
-        - count
-        - velocity
-        - velocity_variance
-    Error:
-      type: object
-      description: Error item with a code and optional details.
-      properties:
-        code:
-          $ref: "#/components/schemas/CodeEnum"
-        details:
-          type: object
-          properties: {}
-          nullable: true
-      required:
-        - code
-        - details
-    ErrorEnvelope:
-      type: object
-      description: Envelope for failure responses (success=false).
-      properties:
-        success:
+        is_verified:
           type: boolean
-          enum:
-            - false
-        timestamp:
-          type: string
-          format: date-time
-        message:
-          type: string
-        data:
-          type: object
-          properties: {}
-          additionalProperties: false
-          default: {}
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Error"
+          default: false
       required:
-        - success
-        - message
-        - data
-        - timestamp
-        - errors
-    InferenceRequest:
+        - user_id
+        - username
+        - email
+        - created_at
+        - updated_at
+        - is_verified
+    Organization:
       type: object
-      description: Payload to run model inference.
+      description: Organization entity.
       properties:
-        mobility_model_params:
-          $ref: "#/components/schemas/MobilityModelParams"
-          nullable: true
-        tick:
-          type: integer
-          nullable: true
-      required:
-        - mobility_model_params
-        - tick
-    InferenceResult:
-      type: object
-      description: Result of a model inference.
-      properties:
-        model_id:
+        org_id:
           type: string
           format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - org_id
+        - name
+        - created_at
+        - updated_at
+    RApp:
+      type: object
+      description: Registry entry for an rApp.
+      properties:
         rapp_id:
           $ref: "#/components/schemas/RAppId"
-        baseline_id:
+        name:
           type: string
-          format: uuid
-        generated_at:
+        description:
           type: string
-          format: date-time
-        artifacts:
-          type: array
-          items:
-            type: object
-            properties: {}
-        recommendations:
-          type: object
-          additionalProperties: true
-          properties: {}
-        metrics:
-          type: object
-          additionalProperties: true
-          properties: {}
       required:
-        - model_id
         - rapp_id
-        - baseline_id
-        - generated_at
-        - artifacts
+        - name
+    RAppId:
+      type: string
+      description: Optimization feature/rApp
+      enum:
+        - mro
+        - cco
+        - es
+        - lb
     MobilityModelParams:
       type: object
       description: Parameters for mobility data generation.
@@ -2756,6 +2475,24 @@ components:
             - params
       required:
         - ue_tracks_generation
+    Distribution:
+      type: object
+      description: Distribution parameters used in mobility models.
+      properties:
+        count:
+          type: integer
+          default: 10
+        velocity:
+          type: integer
+          default: 5
+        velocity_variance:
+          type: number
+          format: float
+          default: 1
+      required:
+        - count
+        - velocity
+        - velocity_variance
     ModelConfig:
       type: object
       description: Training/model configuration parameters.
@@ -2783,97 +2520,6 @@ components:
         - dataset_id
         - additionalProp1
         - params
-    Organization:
-      type: object
-      description: Organization entity.
-      properties:
-        org_id:
-          type: string
-          format: uuid
-        name:
-          type: string
-        email:
-          type: string
-          format: email
-          nullable: true
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-      required:
-        - org_id
-        - name
-        - created_at
-        - updated_at
-    RApp:
-      type: object
-      description: Registry entry for an rApp.
-      properties:
-        rapp_id:
-          $ref: "#/components/schemas/RAppId"
-        name:
-          type: string
-        description:
-          type: string
-      required:
-        - rapp_id
-        - name
-    RAppId:
-      type: string
-      description: Optimization feature/rApp
-      enum:
-        - mro
-        - cco
-        - es
-        - lb
-    SuccessEnvelope:
-      type: object
-      description: Envelope for successful responses (success=true).
-      properties:
-        success:
-          type: boolean
-          enum:
-            - true
-        timestamp:
-          type: string
-          format: date-time
-        message:
-          type: string
-        data: {}
-        errors:
-          type: array
-          items: {}
-          maxItems: 0
-          default: []
-      required:
-        - success
-        - message
-        - data
-        - timestamp
-        - errors
-    TrafficLoadGenerateRequest:
-      type: object
-      description: Request to generate simulated traffic dataset.
-      required:
-        - baseline_id
-      properties:
-        baseline_id:
-          type: string
-        simulation_minutes:
-          type: integer
-          minimum: 1
-          default: 60
-        ues_per_cell_mean:
-          type: integer
-          minimum: 1
-          default: 30
-        random_seed:
-          type: integer
-          minimum: 0
-        notes:
-          type: string
     TrainedModel:
       type: object
       description: A trained rApp model entity.
@@ -2912,6 +2558,242 @@ components:
         - training
         - ready
         - failed
+    CodeEnum:
+      type: string
+      description: Standardized error codes mapped to HTTP status classes.
+      enum:
+        - BAD_REQUEST
+        - VALIDATION_ERROR
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - CONFLICT
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - DEPENDENCY_ERROR
+        - TIMEOUT
+        - JOB_FAILED
+    SuccessEnvelope:
+      type: object
+      description: Envelope for successful responses (success=true).
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        timestamp:
+          type: string
+          format: date-time
+        message:
+          type: string
+        data: {}
+        errors:
+          type: array
+          items: {}
+          maxItems: 0
+          default: []
+      required:
+        - success
+        - message
+        - data
+        - timestamp
+        - errors
+    ErrorEnvelope:
+      type: object
+      description: Envelope for failure responses (success=false).
+      properties:
+        success:
+          type: boolean
+          enum:
+            - false
+        timestamp:
+          type: string
+          format: date-time
+        message:
+          type: string
+        data:
+          type: object
+          properties: {}
+          additionalProperties: false
+          default: {}
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Error"
+      required:
+        - success
+        - message
+        - data
+        - timestamp
+        - errors
+    Error:
+      type: object
+      description: Error item with a code and optional details.
+      properties:
+        code:
+          $ref: "#/components/schemas/CodeEnum"
+        details:
+          type: object
+          properties: {}
+          nullable: true
+      required:
+        - code
+        - details
+    InferenceRequest:
+      type: object
+      description: Payload to run model inference.
+      properties:
+        mobility_model_params:
+          $ref: "#/components/schemas/MobilityModelParams"
+          nullable: true
+        tick:
+          type: integer
+          nullable: true
+      required:
+        - mobility_model_params
+        - tick
+    CellData:
+      type: object
+      properties:
+        cell_id:
+          type: string
+        data:
+          type: array
+          items:
+            type: object
+            properties: {}
+      required:
+        - cell_id
+        - data
+    BaselineDetails:
+      type: object
+      description: Descriptive metadata for a baseline.
+      properties:
+        description:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+          properties: {}
+    BaselineSummary:
+      type: object
+      description: Baseline metadata and source URLs.
+      required:
+        - baseline_id
+        - details
+      properties:
+        baseline_id:
+          type: string
+          description: Human-readable or UUID identifier.
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+          description: CSV with network topology (sites, sectors, etc.).
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+          description: CSV with UE/traffic training data mapped to the baseline.
+    BaselineCreateRealTopologyRequest:
+      type: object
+      description: Payload to create a baseline from real topology URLs.
+      required:
+        - baseline_id
+        - details
+        - url_to_topo_csv
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+    BaselineCreateUtilsTopologyRequest:
+      type: object
+      description: Payload to create a baseline via utils topology generator.
+      required:
+        - baseline_id
+        - details
+        - topology_details
+      properties:
+        baseline_id:
+          type: string
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        topology_details:
+          type: object
+          required:
+            - min_lat
+            - min_long
+            - max_lat
+            - max_long
+            - num_cell_sites
+            - cells_per_site
+            - azimuth_degree
+            - tower_height_min
+            - tower_height_max
+          properties:
+            min_lat:
+              type: number
+              minimum: -90
+              maximum: 90
+            min_long:
+              type: number
+              minimum: -180
+              maximum: 180
+            max_lat:
+              type: number
+              minimum: -90
+              maximum: 90
+            max_long:
+              type: number
+              minimum: -180
+              maximum: 180
+            num_cell_sites:
+              type: integer
+              minimum: 1
+            cells_per_site:
+              type: integer
+              minimum: 1
+            azimuth_degree:
+              type: integer
+              minimum: 0
+              maximum: 359
+            tower_height_min:
+              type: number
+              minimum: 0
+            tower_height_max:
+              type: number
+              minimum: 0
+          description: >-
+            Parameters for synthetic topology generation. Bounds define the
+            geographic box.
+    BaselineUpdateRequest:
+      type: object
+      description: Payload to update baseline metadata or URLs.
+      properties:
+        baseline_id:
+          type: string
+          description: Optional rename (if supported).
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+    UEDatasetSourceType:
+      type: string
+      description: Source type of a UE dataset.
+      enum:
+        - real
+        - utils_traffic_load
     UEDataset:
       type: object
       description: UE dataset registered in the platform.
@@ -2936,12 +2818,6 @@ components:
           type: object
           additionalProperties: true
           properties: {}
-    UEDatasetSourceType:
-      type: string
-      description: Source type of a UE dataset.
-      enum:
-        - real
-        - utils_traffic_load
     UEDatasetUploadRequest:
       type: object
       description: Payload to register a UE dataset by URL.
@@ -2954,119 +2830,118 @@ components:
         url_to_trainingdata_csv:
           type: string
           format: uri
-    User:
+    TrafficLoadGenerateRequest:
       type: object
-      description: User profile entity.
+      description: Request to generate simulated traffic dataset.
+      required:
+        - baseline_id
       properties:
-        user_id:
+        baseline_id:
           type: string
-          format: uuid
-        username:
+        simulation_minutes:
+          type: integer
+          minimum: 1
+          default: 60
+        ues_per_cell_mean:
+          type: integer
+          minimum: 1
+          default: 30
+        random_seed:
+          type: integer
+          minimum: 0
+        notes:
           type: string
-        email:
+    BDTModelSummary:
+      type: object
+      description: Summary of a trained BDT model.
+      required:
+        - bdt_id
+        - baseline_id
+        - status
+      properties:
+        bdt_id:
           type: string
-          format: email
-        first_name:
+        baseline_id:
           type: string
-          nullable: true
-        last_name:
-          type: string
-          nullable: true
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        status:
+          $ref: "#/components/schemas/TrainStatus"
+        metrics:
+          type: object
+          additionalProperties: true
+          properties: {}
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
-        is_verified:
-          type: boolean
-          default: false
-      required:
-        - user_id
-        - username
-        - email
-        - created_at
-        - updated_at
-        - is_verified
-    VisualizationRequest:
+    BDTTrainRequest:
       type: object
-      description: Request to create a visualization artifact.
-      properties:
-        scenario:
-          type: object
-          properties:
-            description:
-              type: string
-            timeslot:
-              type: string
-              format: date-time
-            what_if_changes:
-              type: object
-              properties:
-                additional_small_cells:
-                  type: integer
-        output_options:
-          type: object
-          properties:
-            format:
-              type: string
-            include_cell_level:
-              type: boolean
-          required:
-            - format
-            - include_cell_level
+      description: Request to start BDT training.
       required:
-        - scenario
-        - output_options
-    VisualizationResponse:
-      type: object
-      description: Visualization artifact metadata and location.
-      required:
-        - visualization_id
-        - url
-        - type
-        - artifacts
+        - baseline_id
       properties:
-        visualization_id:
+        baseline_id:
           type: string
-          format: uuid
+        details:
+          $ref: "#/components/schemas/BaselineDetails"
+        url_to_topo_csv:
+          type: string
+          format: uri
+          description: >-
+            Optional override; if omitted, the platform resolves it via
+            baseline_id.
+        url_to_trainingdata_csv:
+          type: string
+          format: uri
+          description: >-
+            Optional override; if omitted, the platform resolves it via
+            baseline_id.
+        hyperparams:
+          type: object
+          properties:
+            train_test_split:
+              type: number
+              minimum: 0
+              maximum: 0.9
+              default: 0.2
+            random_seed:
+              type: integer
+              minimum: 0
+          additionalProperties: true
+    InferenceResponse:
+      type: object
+      description: Result of a model inference.
+      properties:
         model_id:
           type: string
           format: uuid
-        type:
+        rapp_id:
+          $ref: "#/components/schemas/RAppId"
+        baseline_id:
           type: string
-          enum:
-            - map
-            - chart
-            - table
-        artifacts:
+          format: uuid
+        tick:
+          type: integer
+          nullable: true
+        cells:
           type: array
           items:
-            type: object
-            properties:
-              type:
-                type: string
-              uri:
-                type: string
-              inline:
-                type: object
-                properties:
-                  additionalProp1:
-                    type: object
-                    properties: {}
-                required:
-                  - additionalProp1
-            required:
-              - type
-              - uri
-              - inline
-        url:
-          type: string
-          format: uri
-        meta:
+            $ref: "#/components/schemas/CellData"
+          nullable: true
+        metrics:
           type: object
-          additionalProperties: true
           properties: {}
+          nullable: true
+      required:
+        - cells
+        - tick
+        - model_id
+        - rapp_id
+        - baseline_id
+        - metrics
   securitySchemes:
     api_key:
       type: apiKey
@@ -3076,6 +2951,6 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-# servers: []
+servers: []
 security:
   - jwt: []
